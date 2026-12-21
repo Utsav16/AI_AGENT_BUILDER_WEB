@@ -1,0 +1,16 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>DemoShop - Cart</title><link rel="stylesheet" href="style.css"><script src="shop.js"></script></head>
+<body><header><strong>DemoShop</strong><a href="index.html">Products</a><a id="cartlink" href="cart.html">Cart</a></header>
+<main><h1>Your cart</h1><div id="cart"></div></main>
+<script>
+async function draw() {
+  const {data} = await api('cart');
+  const el = document.getElementById('cart');
+  if (!data.items.length) { el.innerHTML = '<p>Your cart is empty.</p><p><a href="index.html">Continue shopping</a></p>'; renderCartCount(); return; }
+  el.innerHTML = `<table><thead><tr><th>Item</th><th>Price</th><th>Quantity</th><th>Subtotal</th><th>Actions</th></tr></thead><tbody>` +
+    data.items.map(i => `<tr><td>${i.name}</td><td>${money(i.price)}</td><td>${i.qty}</td><td>${money(i.line)}</td><td><button aria-label="Remove ${i.name}" onclick="rm('${i.id}')">Remove</button></td></tr>`).join('') +
+    `</tbody></table><p>Total: ${money(data.total)}</p><p><a href="checkout.html">Proceed to checkout</a></p>`;
+  renderCartCount();
+}
+async function rm(id) { await api('cart/update', {id, qty: 0}); draw(); }
+draw();
+</script></body></html>

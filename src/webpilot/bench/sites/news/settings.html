@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Daily Ledger - Settings</title>
+<style>body{font-family:Georgia,serif;margin:0;color:#1d1d1f}header{display:flex;gap:16px;padding:12px 20px;border-bottom:1px solid #ddd}main{padding:20px;max-width:760px}</style></head>
+<body><header><strong>Daily Ledger</strong><a href="index.html">Home</a><a href="settings.html">Settings</a></header>
+<main><h1>Reading preferences</h1>
+<p><label for="lang">Language</label> <select id="lang"><option value="en">English</option><option value="hi">Hindi (हिन्दी)</option><option value="ta">Tamil (தமிழ்)</option><option value="bn">Bengali (বাংলা)</option></select></p>
+<button id="save">Save preferences</button> <span id="msg" role="status"></span></main>
+<script>
+(async () => { const p = await (await fetch('/api/prefs')).json(); document.getElementById('lang').value = p.language; })();
+document.getElementById('save').onclick = async () => {
+  const r = await fetch('/api/prefs', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({language: document.getElementById('lang').value})});
+  document.getElementById('msg').textContent = r.ok ? 'Preferences saved.' : 'Could not save.';
+};
+</script><script src="news.js"></script></body></html>

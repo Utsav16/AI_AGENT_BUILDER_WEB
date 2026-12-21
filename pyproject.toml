@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "webpilot"
+version = "0.1.0"
+description = "A small, safety-first browser agent: an LLM drives a real browser through the accessibility tree, with an offline benchmark."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+authors = [{ name = "Utsav Gohat" }]
+keywords = ["llm", "agent", "browser", "playwright", "accessibility-tree", "benchmark"]
+dependencies = ["playwright>=1.45"]
+
+[project.optional-dependencies]
+anthropic = ["anthropic>=2.23,<3"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+webpilot = "webpilot.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+webpilot = ["bench/sites/*/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["browser: needs Playwright and a Chromium-based browser"]

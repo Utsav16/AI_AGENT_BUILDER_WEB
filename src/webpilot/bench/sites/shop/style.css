@@ -1,0 +1,3 @@
+body{font-family:system-ui,Segoe UI,sans-serif;margin:0;color:#1d1d1f}header{background:#123;color:#fff;padding:10px 20px;display:flex;gap:16px;align-items:center}
+header a{color:#fff}main{padding:20px;max-width:900px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left}
+.controls{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}.msg{margin:10px 0;color:#0a6b2a}.err{color:#b00020}

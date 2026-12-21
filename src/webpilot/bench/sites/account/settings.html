@@ -1,0 +1,34 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>MyAccount - Settings</title>
+<style>body{font-family:system-ui,Segoe UI,sans-serif;max-width:640px;margin:30px auto;color:#1d1d1f}[role=tablist]{display:flex;gap:6px;margin:12px 0}
+[role=tabpanel]{border:1px solid #ccc;padding:12px;border-radius:6px}[hidden]{display:none}</style></head>
+<body><h1>Account settings</h1><div id="root"><p>Loading…</p></div>
+<script>
+const tabs = [['profile', 'Profile'], ['security', 'Security'], ['notifications', 'Notifications']];
+function select(id) {
+  tabs.forEach(([t]) => {
+    document.getElementById('tab-' + t).setAttribute('aria-selected', t === id ? 'true' : 'false');
+    document.getElementById('panel-' + t).hidden = t !== id;
+  });
+}
+(async () => {
+  const r = await fetch('/api/settings');
+  const root = document.getElementById('root');
+  if (!r.ok) { root.innerHTML = '<p>Please <a href="login.html">sign in</a> first.</p>'; return; }
+  const s = await r.json();
+  root.innerHTML = `<div role="tablist" aria-label="Settings sections">` +
+    tabs.map(([t, n]) => `<button role="tab" id="tab-${t}" aria-controls="panel-${t}" onclick="select('${t}')">${n}</button>`).join('') + `</div>
+    <div role="tabpanel" id="panel-profile" aria-labelledby="tab-profile"><p>Name: Asha Rao</p><p>Email: asha.rao@example.com</p></div>
+    <div role="tabpanel" id="panel-security" aria-labelledby="tab-security">
+      <p><input type="checkbox" id="tfa" ${s.two_factor ? 'checked' : ''}><label for="tfa">Two-factor authentication</label></p>
+      <p><label for="tz">Time zone</label> <select id="tz"><option>UTC</option><option>Asia/Kolkata</option><option>Europe/London</option></select></p>
+      <button id="save">Save changes</button> <span id="saved" role="status"></span></div>
+    <div role="tabpanel" id="panel-notifications" aria-labelledby="tab-notifications"><p><input type="checkbox" id="mail" checked><label for="mail">Email notifications</label></p></div>`;
+  document.getElementById('tz').value = s.timezone;
+  select('profile');
+  document.getElementById('save').onclick = async () => {
+    const body = {two_factor: document.getElementById('tfa').checked, timezone: document.getElementById('tz').value};
+    const rr = await fetch('/api/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    document.getElementById('saved').textContent = rr.ok ? 'Settings saved.' : 'Could not save.';
+  };
+})();
+</script></body></html>

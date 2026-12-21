@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>DemoShop - Checkout</title><link rel="stylesheet" href="style.css"><script src="shop.js"></script></head>
+<body><header><strong>DemoShop</strong><a href="index.html">Products</a><a id="cartlink" href="cart.html">Cart</a></header>
+<main><h1>Checkout</h1><div id="summary"></div>
+<form id="f">
+  <p><label for="name">Full name</label> <input id="name" autocomplete="off"></p>
+  <p><label for="address">Street address</label> <input id="address" autocomplete="off"></p>
+  <p><label for="city">City</label> <input id="city" autocomplete="off"></p>
+  <p><label for="pin">PIN code</label> <input id="pin" autocomplete="off"></p>
+  <p>Payment: cash on delivery</p>
+  <button type="submit">Place order</button>
+</form>
+<p id="msg" role="alert"></p></main>
+<script>
+(async () => {
+  const {data} = await api('cart');
+  document.getElementById('summary').innerHTML = data.items.length
+    ? '<h2>Order summary</h2><ul>' + data.items.map(i => `<li>${i.qty} × ${i.name} (${money(i.line)})</li>`).join('') + `</ul><p>Total: ${money(data.total)}</p>`
+    : '<p>Your cart is empty.</p>';
+  renderCartCount();
+})();
+document.getElementById('f').onsubmit = async (e) => {
+  e.preventDefault();
+  const v = id => document.getElementById(id).value;
+  const r = await api('order', {name: v('name'), address: v('address'), city: v('city'), pin: v('pin')});
+  if (r.ok) { document.querySelector('main').innerHTML = `<h1>Order confirmed</h1><p>Thank you! Your order number is ${r.data.order_id}.</p><p><a href="index.html">Back to products</a></p>`; renderCartCount(); }
+  else document.getElementById('msg').textContent = r.data.error;
+};
+</script></body></html>
