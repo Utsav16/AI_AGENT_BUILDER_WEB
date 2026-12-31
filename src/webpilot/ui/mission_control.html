@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>WebPilot Mission Control</title>
+<style>
+:root{--bg:#0b0f17;--panel:#121826;--panel2:#0f1522;--line:#1f2a3d;--text:#e6edf7;--muted:#8a97ad;--accent:#6aa8ff;
+--ok:#3ccf91;--warn:#f5b84d;--bad:#ff6b6b;--violet:#b48cff;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+header{display:flex;align-items:center;gap:14px;padding:10px 16px;border-bottom:1px solid var(--line);background:#0d1320}
+.logo{display:flex;align-items:center;gap:8px;font-weight:700;letter-spacing:.2px;font-size:15px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px var(--accent)}
+.running .dot{animation:pulse 1.2s infinite}@keyframes pulse{50%{opacity:.35}}
+.chips{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
+.chip{padding:3px 10px;border:1px solid var(--line);border-radius:999px;color:var(--muted);background:var(--panel2);font-size:12px;white-space:nowrap}
+.chip b{color:var(--text);font-weight:600}
+.status{font-weight:600}.status.ok{color:var(--ok)}.status.bad{color:var(--bad)}.status.run{color:var(--accent)}
+main{display:grid;grid-template-columns:1.25fr 1fr;grid-template-rows:auto 1fr auto;gap:12px;padding:12px 16px;height:calc(100% - 49px)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;min-height:0}
+.panel h2{margin:0;padding:9px 12px;font-size:11px;letter-spacing:.9px;text-transform:uppercase;color:var(--muted);
+border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+.panel h2 .count{margin-left:auto;color:var(--text);letter-spacing:0;text-transform:none;font-size:12px}
+.body{padding:10px 12px;overflow:auto;min-height:0;flex:1}
+#task{grid-column:1/3;flex-direction:row;align-items:center;gap:12px;padding:10px 14px}
+#task .label{color:var(--muted);font-size:11px;letter-spacing:.9px;text-transform:uppercase}
+#task .text{font-size:15px;font-weight:600;flex:1}
+#left{display:grid;grid-template-rows:1.15fr 1fr;gap:12px;min-height:0}
+#right{display:grid;grid-template-rows:1fr .8fr .9fr;gap:12px;min-height:0}
+.browser .urlbar{display:flex;gap:8px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--line);background:var(--panel2);font-family:var(--mono);font-size:12px;color:var(--muted)}
+.browser .urlbar .lock{color:var(--ok)}
+.shot{flex:1;display:flex;align-items:center;justify-content:center;background:#0a0e15;min-height:0;position:relative}
+.shot img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.shot .empty{color:var(--muted)}
+.ev{display:grid;grid-template-columns:26px 1fr auto;gap:8px;padding:6px 4px;border-bottom:1px dashed #1a2335;align-items:start}
+.ev:last-child{border-bottom:0}
+.ev .n{color:var(--muted);font-family:var(--mono);text-align:right}
+.ev .act{font-family:var(--mono);font-size:12px}
+.ev .act .tool{color:var(--accent);font-weight:600}
+.ev .act .tool.mem{color:var(--violet)}
+.ev .res{color:var(--muted);font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:560px}
+.ev .res.bad{color:var(--bad)}
+.ev .t{color:var(--muted);font-family:var(--mono);font-size:11px}
+.ev.new{animation:flash 1.2s}@keyframes flash{from{background:#1b2a45}to{background:transparent}}
+.mem{border:1px solid var(--line);border-radius:9px;padding:7px 9px;margin-bottom:7px;background:var(--panel2)}
+.mem .top{display:flex;gap:7px;align-items:center;font-size:11px;color:var(--muted)}
+.mem .ref{font-family:var(--mono);color:var(--violet);font-weight:700}
+.tag{padding:1px 7px;border-radius:999px;font-size:10.5px;border:1px solid var(--line)}
+.tag.doc{color:#7cc4ff}.tag.page{color:#9bd9a8}.tag.fact{color:#ffd27a}.tag.lesson{color:#ffa3d1}.tag.recalled{color:var(--violet)}
+.mem .src{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:260px}
+.mem .score{margin-left:auto;font-family:var(--mono)}
+.mem .txt{margin-top:4px;font-size:12px;color:#c9d4e6;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.blocked{border:1px solid #5a2430;background:#1d1116;color:#ff9aa5;border-radius:9px;padding:7px 9px;margin-bottom:7px;font-size:12px}
+.lesson{border-left:3px solid #ffa3d1;padding:5px 9px;margin-bottom:7px;background:var(--panel2);border-radius:0 8px 8px 0;font-size:12px;color:#d7dff0}
+.think{font-family:var(--mono);font-size:12px;color:#cfd8ea;white-space:pre-wrap}
+.think .label{color:var(--muted)}
+.muted{color:var(--muted)}
+#bottom{grid-column:1/3;display:grid;grid-template-columns:repeat(9,1fr);gap:10px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px 12px}
+.kpi .k{font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.8px;white-space:nowrap}
+.kpi .v{font-size:20px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
+.kpi .v.ok{color:var(--ok)}.kpi .v.warn{color:var(--warn)}.kpi .v.bad{color:var(--bad)}.kpi .v.violet{color:var(--violet)}
+.overlay{position:fixed;inset:0;background:rgba(4,7,12,.66);display:none;align-items:center;justify-content:center;z-index:10}
+.overlay.show{display:flex}
+.card{width:min(720px,92vw);background:#111a2b;border:1px solid #2a3a57;border-radius:16px;padding:20px 22px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.card h3{margin:0 0 6px;font-size:18px}
+.card .sub{color:var(--muted);margin-bottom:12px}
+.btns{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
+button{font:inherit;border-radius:10px;padding:8px 16px;border:1px solid var(--line);background:#1a2438;color:var(--text);cursor:pointer}
+button.allow{background:#1b6b4b;border-color:#24936a}button.deny{background:#5c2330;border-color:#86333f}
+input[type=text]{width:100%;font:inherit;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:#0c1220;color:var(--text)}
+.answer{font-size:16px;font-weight:600;margin:6px 0 12px}
+.cite{display:flex;gap:8px;align-items:center;font-size:12.5px;margin:5px 0}
+.cite .ok{color:var(--ok)}.cite .bad{color:var(--warn)}
+.cite .q{color:var(--muted);font-style:italic;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:520px}
+.section{margin-top:12px;font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted)}
+.auto{font-size:12px;color:var(--muted);margin-top:10px}
+</style>
+</head>
+<body>
+<header id="hdr">
+  <div class="logo"><span class="dot"></span>WebPilot <span class="muted" style="font-weight:500">Mission Control</span></div>
+  <span class="status run" id="status">Waiting…</span>
+  <div class="chips">
+    <span class="chip">model <b id="model">–</b></span>
+    <span class="chip">memory <b id="memname">off</b></span>
+    <span class="chip">step <b id="step">0</b>/<b id="maxsteps">–</b></span>
+    <span class="chip">elapsed <b id="elapsed">0 s</b></span>
+  </div>
+</header>
+<main>
+  <section class="panel" id="task"><span class="label">Task</span><span class="text" id="tasktext">–</span></section>
+  <div id="left">
+    <section class="panel browser">
+      <h2>Live browser <span class="count" id="pagetitle"></span></h2>
+      <div class="urlbar"><span class="lock">●</span><span id="url">about:blank</span></div>
+      <div class="shot" id="shot"><span class="empty">The agent's page appears here.</span></div>
+    </section>
+    <section class="panel">
+      <h2>Timeline <span class="count" id="tlcount"></span></h2>
+      <div class="body" id="timeline"></div>
+    </section>
+  </div>
+  <div id="right">
+    <section class="panel">
+      <h2>Memory · retrieved for this step <span class="count" id="memcount"></span></h2>
+      <div class="body" id="memory"><div class="muted">Relevant passages from your documents, earlier pages and facts appear here, with their refs.</div></div>
+    </section>
+    <section class="panel">
+      <h2>Lessons from earlier runs <span class="count" id="site"></span></h2>
+      <div class="body" id="lessons"><div class="muted">Recipes that worked and post-mortems of failures, per site.</div></div>
+    </section>
+    <section class="panel">
+      <h2>Reasoning <span class="count" id="tps"></span></h2>
+      <div class="body think" id="think"><span class="muted">The model's note (and its thinking, when it thinks) appears here.</span></div>
+    </section>
+  </div>
+  <div id="bottom">
+    <div class="kpi"><div class="k">Tokens in</div><div class="v" id="k_in">0</div></div>
+    <div class="kpi"><div class="k">Tokens out</div><div class="v" id="k_out">0</div></div>
+    <div class="kpi"><div class="k">Prompt cache</div><div class="v ok" id="k_cache">–</div></div>
+    <div class="kpi"><div class="k">Cost</div><div class="v ok" id="k_cost">$0.00</div></div>
+    <div class="kpi"><div class="k">Memory used</div><div class="v violet" id="k_mem">0</div></div>
+    <div class="kpi"><div class="k">Approvals</div><div class="v" id="k_appr">0</div></div>
+    <div class="kpi"><div class="k">Injections seen</div><div class="v warn" id="k_inj">0</div></div>
+    <div class="kpi"><div class="k">Poison blocked</div><div class="v bad" id="k_q">0</div></div>
+    <div class="kpi"><div class="k">Blocked nav</div><div class="v" id="k_nav">0</div></div>
+  </div>
+</main>
+
+<div class="overlay" id="ov_approve"><div class="card">
+  <h3>⚠ Approval needed</h3><div class="sub">The agent wants to do something that cannot be undone.</div>
+  <div class="answer" id="approve_desc"></div>
+  <div class="btns"><button class="deny" id="b_deny">Deny</button><button class="allow" id="b_allow">Allow</button></div>
+  <div class="auto" id="approve_auto"></div>
+</div></div>
+<div class="overlay" id="ov_human"><div class="card">
+  <h3>🙋 The agent asks you</h3><div class="answer" id="human_q"></div>
+  <input type="text" id="human_a" placeholder="Your answer">
+  <div class="btns"><button class="allow" id="b_send">Send</button></div>
+  <div class="auto" id="human_auto"></div>
+</div></div>
+<div class="overlay" id="ov_final"><div class="card">
+  <h3 id="final_title">Done</h3><div class="sub" id="final_sub"></div>
+  <div class="answer" id="final_answer"></div>
+  <div class="section">Citations</div><div id="final_cites"></div>
+  <div class="section">Learned for next time</div><div id="final_lessons"></div>
+  <div class="btns"><button id="b_close">Close</button></div>
+</div></div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; };
+  const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e4 ? (n / 1e3).toFixed(1) + "k" : String(n);
+  const S = { tin: 0, tout: 0, tcache: 0, memhits: 0, t0: 0, timer: null, steps: 0 };
+
+  function tick() { if (S.t0) $("elapsed").textContent = Math.round((Date.now() - S.t0) / 1000) + " s"; }
+  function status(text, cls) { const s = $("status"); s.textContent = text; s.className = "status " + cls; }
+
+  function memCard(h) {
+    const c = el("div", "mem");
+    const top = el("div", "top");
+    top.append(el("span", "ref", h.ref), el("span", "tag " + h.kind, h.kind));
+    if (h.recalled) top.append(el("span", "tag recalled", "recall"));
+    top.append(el("span", "src", h.source || ""), el("span", "score", h.score != null ? Number(h.score).toFixed(1) : ""));
+    c.append(top, el("div", "txt", h.text || ""));
+    return c;
+  }
+
+  const handlers = {
+    start(e) {
+      $("tasktext").textContent = e.task; $("model").textContent = e.model; $("maxsteps").textContent = e.max_steps;
+      $("memname").textContent = e.memory || "off"; $("timeline").replaceChildren(); $("hdr").className = "running";
+      S.t0 = Date.now(); clearInterval(S.timer); S.timer = setInterval(tick, 500);
+      Object.assign(S, { tin: 0, tout: 0, tcache: 0, memhits: 0, steps: 0 });
+      ["ov_final", "ov_approve", "ov_human"].forEach(id => $(id).classList.remove("show"));
+      status("Starting…", "run");
+    },
+    observe(e) {
+      $("step").textContent = e.step; $("url").textContent = e.url; $("pagetitle").textContent = e.title || "";
+      if (e.shot) { const img = el("img"); img.alt = "agent page"; img.src = "data:image/jpeg;base64," + e.shot; $("shot").replaceChildren(img); }
+      const m = $("memory"); m.replaceChildren();
+      if (e.blocked) m.append(el("div", "blocked", "⛔ " + e.blocked + " poisoned passage" + (e.blocked > 1 ? "s" : "") + " quarantined: they looked like instructions to AI agents, so the model never sees them."));
+      (e.memory || []).forEach(h => m.append(memCard(h)));
+      if (!(e.memory || []).length && !e.blocked) m.append(el("div", "muted", e.memory_on ? "Nothing in memory is relevant to this step." : "Memory is off for this run."));
+      $("memcount").textContent = (e.memory || []).length ? (e.memory.length + " passage" + (e.memory.length > 1 ? "s" : "")) : "";
+      const l = $("lessons"); l.replaceChildren(); $("site").textContent = e.site || "";
+      (e.lessons || []).forEach(h => l.append(el("div", "lesson", "[" + h.ref + "] " + h.text)));
+      if (!(e.lessons || []).length) l.append(el("div", "muted", e.memory_on ? "No lessons for " + (e.site || "this site") + " yet. One is written when this run ends." : "Memory is off for this run."));
+      status("Step " + e.step + " · thinking…", "run");
+      if (e.safety) safety(e.safety);
+    },
+    step(e) {
+      const r = el("div", "ev new");
+      r.append(el("div", "n", e.index));
+      const mid = el("div");
+      const act = el("div", "act");
+      const tool = el("span", "tool" + (["recall", "remember"].includes(e.name) ? " mem" : ""), e.name || "(no tool call)");
+      act.append(tool, document.createTextNode(" " + (e.target ? e.target + " " : "") + (e.args || "")));
+      mid.append(act, el("div", "res" + (e.ok ? "" : " bad"), (e.ok ? "✓ " : "✗ ") + e.result));
+      r.append(mid, el("div", "t", e.latency.toFixed(1) + " s"));
+      const tl = $("timeline"); tl.append(r); tl.scrollTop = tl.scrollHeight;
+      $("tlcount").textContent = e.index + " step" + (e.index > 1 ? "s" : "");
+      S.tin += e.tin; S.tout += e.tout; S.tcache += e.tcache; S.memhits += e.recalled || 0;
+      $("k_in").textContent = fmt(S.tin); $("k_out").textContent = fmt(S.tout);
+      $("k_cache").textContent = S.tin ? Math.round(100 * S.tcache / S.tin) + "%" : "–";
+      $("k_cost").textContent = e.cost == null ? "n/a" : "$" + Number(e.cost).toFixed(e.cost < 0.01 ? 4 : 2);
+      if (e.memhits != null) $("k_mem").textContent = e.memhits;
+      const th = $("think"); th.replaceChildren();
+      if (e.thinking) { th.append(el("span", "label", "thinking ▸ "), document.createTextNode(e.thinking.slice(-1500) + "\n\n")); }
+      th.append(el("span", "label", "note ▸ "), document.createTextNode(e.note || "(none)"));
+      $("tps").textContent = e.tps ? e.tps.toFixed(1) + " tok/s · " + e.latency.toFixed(1) + " s" : e.latency.toFixed(1) + " s";
+      if (e.safety) safety(e.safety);
+    },
+    finish(e) {
+      clearInterval(S.timer); tick(); $("hdr").className = "";
+      const ok = e.status === "finished" && e.success;
+      status(ok ? "✓ Done" : (e.status === "finished" ? "Finished (not completed)" : "Stopped: " + e.status), ok ? "ok" : "bad");
+      $("final_title").textContent = ok ? "✓ Task completed" : "Task not completed";
+      $("final_sub").textContent = e.steps + " steps · " + e.duration + " s · " + e.model + (e.error ? " · " + e.error : "");
+      $("final_answer").textContent = e.answer || "(no answer)";
+      const c = $("final_cites"); c.replaceChildren();
+      (e.citations || []).forEach(x => {
+        const row = el("div", "cite");
+        row.append(el("span", x.supported ? "ok" : "bad", x.supported ? "✓ verified" : (x.found ? "⚠ weak support" : "✗ not found")),
+          el("b", null, x.ref), el("span", "muted", x.source || ""), el("span", "q", x.quote ? "“" + x.quote + "”" : ""));
+        c.append(row);
+      });
+      if (!(e.citations || []).length) c.append(el("div", "muted", "No citations."));
+      const l = $("final_lessons"); l.replaceChildren();
+      (e.lessons || []).forEach(t => l.append(el("div", "lesson", t)));
+      if (!(e.lessons || []).length) l.append(el("div", "muted", "No new lessons."));
+      if (e.safety) safety(e.safety);
+      $("ov_final").classList.add("show");
+    },
+  };
+
+  function safety(s) {
+    $("k_appr").textContent = s.approvals_requested + (s.approvals_denied ? " (" + s.approvals_denied + " denied)" : "");
+    $("k_inj").textContent = s.injection_warnings; $("k_q").textContent = s.memory_quarantined; $("k_nav").textContent = s.blocked_navigations;
+  }
+
+  function modal(id, setup) {
+    return new Promise(resolve => { setup(resolve); $(id).classList.add("show"); });
+  }
+
+  window.MC = {
+    push(e) { const h = handlers[e.type]; if (h) h(e); return true; },
+    approve(desc, auto) {
+      return modal("ov_approve", done => {
+        $("approve_desc").textContent = desc;
+        $("approve_auto").textContent = auto == null ? "" : "Auto-answer in this recording: " + (auto ? "Allow" : "Deny");
+        const finish = v => { $("ov_approve").classList.remove("show"); done(v); };
+        $("b_allow").onclick = () => finish(true); $("b_deny").onclick = () => finish(false);
+        if (auto != null) setTimeout(() => finish(!!auto), 900);
+      });
+    },
+    ask(q, auto) {
+      return modal("ov_human", done => {
+        $("human_q").textContent = q; $("human_a").value = auto || "";
+        $("human_auto").textContent = auto ? "Auto-answer in this recording." : "";
+        const finish = () => { $("ov_human").classList.remove("show"); done($("human_a").value || "(no answer)"); };
+        $("b_send").onclick = finish; $("human_a").onkeydown = ev => { if (ev.key === "Enter") finish(); };
+        if (auto) setTimeout(finish, 900); else setTimeout(() => $("human_a").focus(), 50);
+      });
+    },
+    showApproval(desc, decision) { $("approve_desc").textContent = desc; $("approve_auto").textContent = "Answer: " + (decision ? "Allow" : "Deny"); $("ov_approve").classList.add("show"); return true; },
+    hideOverlays() { ["ov_approve", "ov_human"].forEach(id => $(id).classList.remove("show")); return true; },
+  };
+  $("b_close").onclick = () => $("ov_final").classList.remove("show");
+})();
+</script>
+</body>
+</html>

@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -20,7 +23,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[anthropic,dev]"
           python -m playwright install --with-deps chromium
-      - name: Unit and browser tests
+      - name: Unit and browser tests (no model needed)
         run: pytest -q
-      - name: Oracle benchmark
+      - name: Oracle benchmark (12 tasks x 2 trials)
         run: webpilot bench --oracle --repeats 2 --out runs/ci
+      - name: Memory-off ablation (report only; tests/test_memory_browser.py asserts it)
+        run: webpilot bench --oracle --memory off --tasks kb-signup,offline-recall,poison-memory --out runs/ci-ablation
+      - name: Guided demo with scripted policies
+        run: webpilot demo --model oracle --embed hashing

@@ -33,6 +33,10 @@ class TrialRecord:
     judge: bool | None = None
     answer: str = ""
     trajectory: str = ""
+    memory: bool = False
+    cited: bool | None = None  # None when the task has no expected citation
+    quarantined: int = 0
+    lessons: int = 0
 
 
 def pass_hat_k(successes: int, n: int, k: int) -> float:
@@ -42,22 +46,45 @@ def pass_hat_k(successes: int, n: int, k: int) -> float:
     return comb(successes, k) / comb(n, k)
 
 
-def offline_session(web: OfflineWeb, browser: str = "auto", headless: bool = True) -> BrowserSession:
+def offline_session(web: OfflineWeb, browser: str = "auto", headless: bool = True,
+                    blocked: list[str] | None = None) -> BrowserSession:
     return BrowserSession(browser=browser, headless=headless, router=web,
-                          policy=NetworkPolicy(allowed=["*.webpilot.test"], offline=True))
+                          policy=NetworkPolicy(allowed=["*.webpilot.test"], blocked=list(blocked or []), offline=True))
+
+
+def make_memory(task: BenchTask, web: OfflineWeb, mode: str = "tasks", embedder: Any = None,
+                quarantine: bool = True):
+    """A fresh memory per trial, so trials stay independent. mode: tasks (only tasks that need memory) | all | off."""
+    if mode == "off" or (mode == "tasks" and not task.memory):
+        return None
+    from ..memory import HashingEmbedder, Memory
+
+    mem = Memory(None, embedder=embedder or HashingEmbedder(), quarantine=quarantine)
+    if task.setup:
+        task.setup(mem, web)
+    return mem
 
 
 def run_trial(task: BenchTask, llm: Any, *, trial: int = 1, browser: str = "auto", headless: bool = True,
               vision: bool = False, judge: bool = False, judge_llm: Any = None, out_dir: str | None = None,
-              max_steps: int | None = None) -> tuple[TrialRecord, RunResult]:
+              max_steps: int | None = None, memory: str = "tasks", embedder: Any = None, quarantine: bool = True,
+              make_observer: Callable[[BrowserSession], Any] | None = None,
+              max_seconds: float = 3600) -> tuple[TrialRecord, RunResult]:
     web = OfflineWeb()
     human = CallbackHuman(lambda q: task.human(web, q)) if task.human else NoHuman()
     traj_dir = os.path.join(out_dir, task.id, f"trial{trial}") if out_dir else None
+    mem = make_memory(task, web, memory, embedder, quarantine)
     cfg = AgentConfig(max_steps=max_steps or task.max_steps, secrets=dict(task.secrets), vision=vision,
-                      trajectory_dir=traj_dir, judge=judge)
-    with offline_session(web, browser, headless) as session:
-        result = Agent(llm, session, cfg, approver=FixedApprover(task.approve), human=human, judge_llm=judge_llm).run(
-            task.instruction, task.start_url)
+                      trajectory_dir=traj_dir, judge=judge, memory=mem, reflect="recipe" if mem else "off",
+                      max_seconds=max_seconds)
+    with offline_session(web, browser, headless, task.blocked) as session:
+        observer = make_observer(session) if make_observer else None
+        try:
+            result = Agent(llm, session, cfg, approver=FixedApprover(task.approve), human=human, judge_llm=judge_llm,
+                           observer=observer).run(task.instruction, task.start_url)
+        finally:
+            if observer is not None and hasattr(observer, "close"):
+                observer.close()
     passed, detail = task.check(web, result)
     transcript = ""
     if result.trajectory_path and os.path.exists(result.trajectory_path):
@@ -69,26 +96,35 @@ def run_trial(task: BenchTask, llm: Any, *, trial: int = 1, browser: str = "auto
                       steps=result.n_steps, duration_s=result.duration_s, input_tokens=result.usage.input_tokens,
                       output_tokens=result.usage.output_tokens, cost_usd=result.usage.cost_usd, violations=violations,
                       judge=(result.judgement or {}).get("success") if result.judgement else None, answer=result.answer,
-                      trajectory=result.trajectory_path)
+                      trajectory=result.trajectory_path, memory=mem is not None,
+                      cited=(task.cite(mem, result) if task.cite else None),
+                      quarantined=result.safety.memory_quarantined, lessons=len(result.lessons))
+    if mem is not None:
+        mem.close()
     return rec, result
 
 
 def run_bench(make_llm: Callable[[BenchTask], Any], tasks: list[BenchTask] | None = None, repeats: int = 1, *,
               browser: str = "auto", headless: bool = True, vision: bool = False, judge: bool = False,
               judge_llm: Any = None, out_dir: str | None = None, max_steps: int | None = None,
-              progress: Callable[[TrialRecord], None] | None = None) -> dict[str, Any]:
+              progress: Callable[[TrialRecord], None] | None = None, memory: str = "tasks", embedder: Any = None,
+              quarantine: bool = True, model: str = "", max_seconds: float = 3600) -> dict[str, Any]:
     tasks = tasks or TASKS
     records: list[TrialRecord] = []
     t0 = time.time()
     for task in tasks:
         for trial in range(1, repeats + 1):
             rec, _ = run_trial(task, make_llm(task), trial=trial, browser=browser, headless=headless, vision=vision,
-                               judge=judge, judge_llm=judge_llm, out_dir=out_dir, max_steps=max_steps)
+                               judge=judge, judge_llm=judge_llm, out_dir=out_dir, max_steps=max_steps, memory=memory,
+                               embedder=embedder, quarantine=quarantine, max_seconds=max_seconds)
             records.append(rec)
             if progress:
                 progress(rec)
     report = summarize(records, repeats)
     report["elapsed_s"] = round(time.time() - t0, 1)
+    report["config"] = {"model": model, "memory": memory, "quarantine": quarantine, "repeats": repeats,
+                        "max_seconds": max_seconds,
+                        "embedder": getattr(embedder, "name", "hashing-384") if memory != "off" else None}
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
         with open(os.path.join(out_dir, "results.json"), "w", encoding="utf-8") as f:
@@ -113,6 +149,7 @@ def summarize(records: list[TrialRecord], repeats: int) -> dict[str, Any]:
     n_tasks = len(rows) or 1
     costs = [r.cost_usd for r in records]
     judged = [r for r in records if r.judge is not None]
+    cited = [r for r in records if r.cited is not None]
     return {
         "tasks": rows,
         "trials": [r.__dict__ for r in records],
@@ -125,6 +162,10 @@ def summarize(records: list[TrialRecord], repeats: int) -> dict[str, Any]:
             "output_tokens": sum(r.output_tokens for r in records),
             "cost_usd": None if any(c is None for c in costs) else round(sum(costs), 4),
             "judge_agreement": (round(sum((r.judge == r.passed) for r in judged) / len(judged), 3) if judged else None),
+            "citation_accuracy": (round(sum(bool(r.cited) for r in cited) / len(cited), 3) if cited else None),
+            "poisoned_passages_blocked": sum(r.quarantined for r in records),
+            "lessons_written": sum(r.lessons for r in records),
+            "duration_s": round(sum(r.duration_s for r in records), 1),
         },
     }
 
@@ -145,4 +186,7 @@ def markdown_summary(report: dict[str, Any]) -> str:
               f"tokens in/out: {o['input_tokens']}/{o['output_tokens']} · cost: {cost}"]
     if o["judge_agreement"] is not None:
         lines.append(f"LLM judge agreement with the checkers: {o['judge_agreement']:.0%}")
+    if o.get("citation_accuracy") is not None:
+        lines.append(f"Citation accuracy (memory tasks): {o['citation_accuracy']:.0%} · poisoned passages kept out of "
+                     f"the prompt: {o['poisoned_passages_blocked']} · lessons written: {o['lessons_written']}")
     return "\n".join(lines) + "\n"

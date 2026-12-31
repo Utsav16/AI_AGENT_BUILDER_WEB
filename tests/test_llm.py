@@ -34,9 +34,13 @@ def test_openai_text_fallback_and_bad_json():
 
 
 def test_make_llm_specs():
-    o = make_llm("ollama:qwen3:8b")
-    assert isinstance(o, OpenAICompatLLM) and o.model == "qwen3:8b" and o.base_url.endswith(":11434/v1")
-    assert o.prices == (0.0, 0.0, 0.0, 0.0)
+    from webpilot.llm.ollama import OllamaLLM
+
+    o = make_llm("ollama:qwen3:8b", num_ctx=8192, think=True)
+    assert isinstance(o, OllamaLLM) and o.model == "qwen3:8b" and o.host == "http://127.0.0.1:11434"
+    assert o.num_ctx == 8192 and o.think is True
+    c = make_llm("openai:gpt-x", base_url="http://localhost:9999/v1")
+    assert isinstance(c, OpenAICompatLLM) and c.model == "gpt-x"
     with pytest.raises(LLMError):
         make_llm("nope:model")
 

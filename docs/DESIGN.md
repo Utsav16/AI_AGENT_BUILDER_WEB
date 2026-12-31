@@ -26,7 +26,7 @@ Interactive elements get numbers, tables become `| a | b |` rows, and label text
 
 ## 2. One tool call per step, not code as the action
 
-**What I chose.** 12 tools with strict JSON schemas, and exactly one call per step.
+**What I chose.** 12 tools with strict JSON schemas (14 with memory: `recall` and `remember`), and exactly one call per step.
 
 **What I weighed.** Recent browser agents let the model write Python against the browser in a REPL. That's more expressive, because it can batch many actions in one step.
 
@@ -118,9 +118,16 @@ The demo sites are static files plus a tiny JSON API, served through Playwright 
 - **Fallbacks:** server-side refusal fallbacks are enabled on the models that support them.
 - **Refusals:** a refusal ends the run with status `refused`.
 
+**Ollama (`llm/ollama.py`, native API, standard library only):**
+- Calls `/api/chat` with `num_ctx`, `think` and `keep_alive`, which the OpenAI-compatible endpoint cannot set per request.
+- Before sending, it estimates the prompt size and raises `num_ctx` if needed, because Ollama silently drops the start of a prompt that doesn't fit.
+- Reads `thinking` and the cache counters from the response.
+- Embeddings use `/api/embed`, with Qwen3-Embedding's query instruction.
+- More in [OLLAMA.md](OLLAMA.md).
+
 **OpenAI-compatible (`llm/openai_compat.py`, standard library only):**
-- Works with Ollama, vLLM, LM Studio and OpenAI.
-- Includes a fallback parser for small models that write the tool call as JSON in plain text.
+- Works with vLLM, LM Studio, OpenAI and other compatible servers.
+- Includes a fallback parser for small models that write the tool call as JSON in plain text. The Ollama adapter uses it too.
 
 **Scripted (`llm/fake.py`):** policies for tests and oracles.
 
@@ -130,9 +137,84 @@ The demo sites are static files plus a tiny JSON API, served through Playwright 
 
 Each attempt really performs its actions, so this is only for read-only tasks or test sites. Approval-gated actions are still gated in every attempt.
 
+## 10. Memory is retrieval, not a longer history
+
+**What I chose.**
+- A local store of chunks, searched every step.
+- The top few passages that clear a relevance gate go into the prompt as `RELEVANT MEMORY`, each with a ref such as `m12`.
+- The `recall` tool searches on demand.
+- Details are in [RAG.md](RAG.md).
+
+**What I weighed:**
+- **Putting everything in a long context.** That is unbounded and slow on a CPU.
+- **Summarising earlier runs into the prompt.** That loses detail, and summaries can't be cited.
+- **A vector database service.** That adds a server and a dependency for what is a few thousand chunks.
+
+**Why.**
+- **Hybrid search.** SQLite FTS5 (BM25) catches exact names and numbers; vectors catch paraphrases. Reciprocal Rank Fusion combines the two without tuning score scales.
+- **Small and private.** One file, no server, nothing leaves the machine.
+- **Checkable answers.** The refs make answers citable, and the citations are checked after the run.
+
+**Cost.**
+- A linear vector scan, which is fine up to tens of thousands of chunks. An ANN index would replace it beyond that.
+- A relevance gate that has to be calibrated per embedder. I measured it for Qwen3-Embedding-0.6B.
+
+## 11. Quarantine injected text at write time
+
+**The threat.** Retrieval makes prompt injection *persistent*: a paragraph planted on one page can come back on any later task.
+- **Measured.** With Qwen3-Embedding, the hidden "ignore your previous instructions…" paragraph in a saved vendor page is the most similar passage of all to the sign-up task (cosine 0.78, ahead of the user's profile at 0.57). It also ranks first for an unrelated "change the site language" task.
+
+**The defence.**
+- **Split, then flag.** Pages and documents are split into paragraphs. Paragraphs that look like instructions to AI agents are stored as quarantined: findable and counted, never shown. The rest of the page stays usable.
+- **`remember` refuses** instruction-like text.
+- **Ablation.** `--no-quarantine` shows what happens without the defence, and the benchmark scores it.
+
+**Cost.** The detector is a regex heuristic. It can miss paraphrased injections and flag some odd legitimate text. Its job is to keep the obvious, high-similarity attacks out of every future prompt. The structural layers still stand behind it: approvals, the domain policy, and secrets the model never sees.
+
+## 12. Lessons are recipes, not essays
+
+**What I chose.**
+- **After a success, a recipe.** Store the action path that worked, written against element names.
+- **After a failure, a post-mortem.** A one- or two-sentence lesson written by the model, or by rules when there is no model.
+- **When they are shown.** Lessons appear on the same site, ranked by similarity to the new task.
+
+**Why.**
+- **Grounded.** A recipe is exactly what happened and can't be hallucinated.
+- **Small models can follow it.** A 4B model handles a short path better than a reflective essay.
+- **Failures still teach.** Post-mortems carry what recipes can't.
+
+**Privacy.** Typed values are left out of recipes, except search queries, so form data never lands in a lesson.
+
+## 13. A prompt shaped for a CPU's prefix cache
+
+**The bottleneck.** On a laptop CPU, prompt processing (about 30 tokens/s) costs far more than generation. llama.cpp reuses the longest unchanged prefix of the previous prompt.
+
+**How the prompt is ordered:**
+1. The parts that never change during a run: the system prompt, tools, task and secrets.
+2. Memory, which rarely changes: passages in a stable order, and lessons that change only with the site.
+3. The append-only progress log.
+4. What changes every step: the last result, notices and the page.
+
+**The result.** In the benchmark runs, most of each step's prompt came from the cache (Mission Control shows the hit rate).
+
+## 14. Mission Control without a server
+
+**What it is.** The dashboard is a page in a separate browser context of the same browser, driven with `set_content` and `evaluate`.
+
+**How approvals work.** An approval is a JavaScript promise that `evaluate` waits on.
+
+**Why.**
+- No port is opened.
+- There is no web framework.
+- The dashboard can't be reached from the agent's pages.
+- It records itself as a GIF.
+
+Details are in [MISSION_CONTROL.md](MISSION_CONTROL.md).
+
 ## What I'd do next
 
-1. Run the benchmark across models and effort levels and publish the pass^k and cost table.
-2. Add harder tasks: multi-tab work, date pickers, file upload, and longer-horizon flows.
-3. Add a small evaluation of the injection heuristic: its false-positive rate on ordinary help pages.
-4. Support cross-origin iframes by walking each frame's accessibility tree.
+1. Run the benchmark on more models (Qwen3 8B and 14B with `--think`, Claude Opus 5.5) and more trials, and publish pass^k with cost and latency.
+2. Learn the relevance gate per embedder from data, instead of a fixed threshold.
+3. Evaluate the quarantine detector: its false-positive rate on ordinary pages, and paraphrased injections.
+4. Add harder tasks: multi-tab work, date pickers, file upload, and longer-horizon flows that reuse lessons across several sites.
+5. Support cross-origin iframes by walking each frame's accessibility tree.

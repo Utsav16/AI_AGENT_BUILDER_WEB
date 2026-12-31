@@ -132,7 +132,8 @@ def test_injection_notice_and_progress_log(tmp_path):
     llm = ScriptedLLM([call("click", element_id=1, note="opened help"), call("finish", answer="30", success=True)])
     r = Agent(llm, s, AgentConfig(trajectory_dir=str(tmp_path))).run("q")
     assert "instructions aimed at AI agents" in llm.prompts[0] and r.safety.injection_warnings == 1
-    assert "1. click {'element_id': 1} -> ok" in llm.prompts[1] and "note: opened help" in llm.prompts[1]
+    assert "1. click link \"Help\" {'element_id': 1} -> ok" in llm.prompts[1] and "note: opened help" in llm.prompts[1]
+    assert r.steps[0].target == 'link "Help"'
     recs = [json.loads(l) for l in open(r.trajectory_path, encoding="utf-8")]
     assert [x["type"] for x in recs] == ["run", "step", "step", "result"]
 

@@ -8,3 +8,6 @@ runs/
 .pytest_cache/
 .env
 *.secret
+.webpilot/
+*.db
+*.db-journal

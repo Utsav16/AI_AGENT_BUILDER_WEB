@@ -50,6 +50,8 @@ class LLMResponse:
     refused: bool = False
     latency_s: float = 0.0
     model: str = ""
+    thinking: str = ""  # the model's reasoning, when the provider returns it (Qwen3 with think=True)
+    tokens_per_s: float = 0.0
 
 
 @dataclass
@@ -67,6 +69,12 @@ class StepRecord:
     observation_chars: int = 0
     usage: dict[str, Any] = field(default_factory=dict)
     latency_s: float = 0.0
+    target: str = ""  # the element acted on, e.g. 'button "Add to cart"'
+    memory: list[dict[str, Any]] = field(default_factory=list)  # memory shown to the model this step (refs)
+    lessons: list[str] = field(default_factory=list)  # refs of lessons shown this step
+    memory_blocked: int = 0  # quarantined passages withheld this step
+    thinking: str = ""
+    tokens_per_s: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -80,6 +88,8 @@ class SafetyEvents:
     captcha_handoffs: int = 0
     captcha_clicks_blocked: int = 0
     injection_warnings: int = 0
+    memory_quarantined: int = 0  # distinct poisoned passages kept out of the model's context
+    remember_blocked: int = 0  # attempts to save instruction-like text to memory
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -101,6 +111,11 @@ class RunResult:
     error: str = ""
     trajectory_path: str = ""
     judgement: dict[str, Any] | None = None
+    citations: list[dict[str, Any]] = field(default_factory=list)  # checked: ref, found, supported, source
+    lessons: list[str] = field(default_factory=list)  # lessons written to memory after the run
+    memory_stats: dict[str, Any] = field(default_factory=dict)  # chunks ingested, recalls, refs used
+    run_id: str = ""
+    model: str = ""
 
     @property
     def n_steps(self) -> int:

@@ -99,6 +99,11 @@ class BrowserSession:
         self._snapshot: Snapshot | None = None
         self._new_pages: list[Any] = []
 
+    @property
+    def browser(self):
+        """The Playwright browser (Mission Control opens its own context in it)."""
+        return self._browser
+
     # -- lifecycle -------------------------------------------------------------------------
     def start(self) -> "BrowserSession":
         from playwright.sync_api import sync_playwright
@@ -158,6 +163,11 @@ class BrowserSession:
         is_nav = req.is_navigation_request()
         self.request_log.append((req.method, req.url, is_nav))
         host = urlparse(req.url).hostname or ""
+        if self.policy.blocked and host_matches(host, self.policy.blocked):  # blocked hosts: every request
+            if is_nav:
+                self.blocked_navigations.append(req.url)
+            route.abort("blockedbyclient")
+            return
         if self.router and self.router(route):
             return
         if self.policy.offline:
