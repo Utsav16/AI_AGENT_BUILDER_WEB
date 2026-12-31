@@ -44,3 +44,25 @@ def test_tasks_and_doctor(tmp_path, capsys, monkeypatch):
     code = main(["doctor", "--memory", str(tmp_path / "d.db"), "--embed", "hashing"])
     out = capsys.readouterr().out
     assert "SQLite FTS5" in out and "Memory" in out and code in (0, 1)
+
+
+def test_demo_never_deletes_a_named_memory_unless_asked(tmp_path, capsys):
+    from webpilot.memory import Memory
+
+    db = str(tmp_path / "mine.db")
+    m = Memory(db)
+    m.ingest_text("My locker code is 4417 and it changes in March.", source="locker.md")
+    m.close()
+    def docs():
+        mem = Memory(db)
+        try:
+            return mem.stats()["doc"]
+        finally:
+            mem.close()
+
+    # the ask scene needs no browser; answering from the existing memory proves it was kept
+    main(["demo", "--model", "oracle", "--embed", "hashing", "--memory", db, "--scenes", "ask"])
+    assert docs() == 1
+    main(["demo", "--model", "oracle", "--embed", "hashing", "--memory", db, "--scenes", "ask", "--fresh"])
+    assert docs() == 0
+    capsys.readouterr()

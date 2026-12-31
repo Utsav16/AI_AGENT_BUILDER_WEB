@@ -73,6 +73,8 @@ class Agent:
         self._recalled: list[dict[str, Any]] = []
         self._recall_seen: dict[tuple[str, str], int] = {}
         self._step_no = 0
+        self._page_fp = ""
+        self._last_read: tuple | None = None
         self._run_id = ""
         self._mem_stats: dict[str, Any] = {}
         self.session.dialog_handler = self._dialog_decision
@@ -140,6 +142,7 @@ class Agent:
         self._safety = safety = SafetyEvents()
         self._blocked_ids = set()
         self._recall_seen = {}
+        self._last_read = None
         self._run_id = run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + _secrets.token_hex(2)
         self._mem_stats = {"ingested": 0, "recalls": 0, "shown": set(), "facts_saved": 0}
         mem = self.memory
@@ -258,6 +261,7 @@ class Agent:
                     ok, result, done = False, bad, False
                 else:
                     target = self._target(call)
+                    self._page_fp = snap.fingerprint
                     ok, result, done = self._execute(call, info.url, snap.all_text)
                 call_dict = {"name": call.name, "args": dict(call.args)}
             note = str((call.args or {}).get("note", "")) if call else ""
@@ -472,6 +476,12 @@ class Agent:
                         return False, blocked, False
                 return True, s.press_key(a["key"]), False
             if call.name == "read_page":
+                key = (url, self._page_fp)
+                if self._last_read and self._last_read[0] == key:
+                    return False, (f"The page has not changed since your read_page in step {self._last_read[1]}, so its "
+                                   "text is the same. Act on what you already know: call finish if the task is done, "
+                                   "otherwise take a different action."), False
+                self._last_read = (key, self._step_no)
                 text = s.read_text(cfg.read_page_chars)
                 return True, "Page text:\n<page_text>\n" + text + "\n</page_text>", False
             if call.name == "wait":

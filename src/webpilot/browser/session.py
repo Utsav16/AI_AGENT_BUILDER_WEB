@@ -307,9 +307,25 @@ class BrowserSession:
         if isinstance(hit, str) and hit.startswith("covered:"):
             raise ActionError(f"Another element is covering [{eid}]: {hit[8:]!r}. Close or dismiss it first "
                               "(for example a cookie banner or dialog).")
+        role = self.element_role(eid)
         self.page.mouse.click(x, y)
         self._settle()
-        return f"Clicked [{eid}] {self.element_role(eid)} {self.element_name(eid)!r}."
+        msg = f"Clicked [{eid}] {role} {self.element_name(eid)!r}"
+        if role in self._TOGGLES:  # say what the click did, so a model never toggles a box twice by mistake
+            try:
+                state = self._call(self._object_id(backend), self._CHECKED)
+            except Exception:
+                state = ""
+            if state:
+                return msg + f"; it is now {state}."
+        return msg + "."
+
+    _TOGGLES = {"checkbox", "radio", "switch", "menuitemcheckbox", "menuitemradio"}
+    _CHECKED = """function() {
+        if (typeof this.checked === 'boolean') return this.checked ? 'checked' : 'unchecked';
+        const a = this.getAttribute('aria-checked');
+        return a === 'true' ? 'checked' : (a === 'false' ? 'unchecked' : (a || ''));
+    }"""
 
     def type_text(self, eid: int, text: str, press_enter: bool = False, display_text: str | None = None) -> str:
         backend = self._backend(eid)

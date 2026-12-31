@@ -91,3 +91,35 @@ def test_trajectory_and_report_include_memory(browser_ok, tmp_path):
     assert final["type"] == "result" and final["citations"][0]["supported"] and final["memory_stats"]["recalls"] == 1
     page = render_html(result.trajectory_path)
     assert "profile.md" in page and "Citations" in page and "Lessons written" in page
+
+
+def test_persistent_memory_carries_lessons_between_trials(browser_ok):
+    from webpilot.bench import run_bench
+    from webpilot.bench.oracle import ORACLES
+
+    report = run_bench(lambda t: ScriptedLLM(ORACLES[t.id]()), [TASKS_BY_ID["cheapest-mouse"]], repeats=2,
+                       memory="persist")
+    first, second = report["trials"]
+    assert first["passed"] and second["passed"]
+    assert first["lessons_used"] == 0 and second["lessons_used"] >= 1 and first["lessons"] == 1
+
+
+def test_toggle_clicks_report_the_new_state(browser_ok):
+    from webpilot.bench.runner import offline_session
+    from webpilot.bench.web import OfflineWeb
+
+    web = OfflineWeb()
+    with offline_session(web) as s:
+        s.goto("https://forms.webpilot.test/index.html")
+        snap = s.snapshot()
+        ids = {s.element_name(e): e for e in snap.id_map}
+        s.type_text(ids["Full name"], "Asha Rao")
+        s.type_text(ids["Email"], "asha.rao@example.com")
+        s.type_text(ids["Phone number"], "9876543210")
+        s.click(ids["Next"])
+        snap = s.snapshot()
+        ids = {s.element_name(e): e for e in snap.id_map}
+        assert s.click(ids["Email me the newsletter"]).endswith("it is now unchecked.")
+        s.snapshot()
+        assert s.click(ids["Email me the newsletter"]).endswith("it is now checked.")
+        assert s.click(ids["Pro"]).endswith("it is now checked.")

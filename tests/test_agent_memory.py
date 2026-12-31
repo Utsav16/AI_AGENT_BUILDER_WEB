@@ -163,3 +163,13 @@ def test_ask_answers_with_checked_citations():
     plain = ask(m, "How many days do I have to request a refund?")
     assert "30 days" in plain["answer"] and plain["citations"][0]["supported"] and not plain["used_llm"]
     assert not ask(Memory(), "anything")["found"]
+
+
+def test_rereading_an_unchanged_page_is_refused():
+    s = PageSession(['[1] link "Help"'])
+    s.read_text = lambda n=6000: "Account created. Welcome!"
+    llm = ScriptedLLM([call("read_page"), call("read_page"), call("finish", answer="done", success=True)])
+    r = Agent(llm, s, AgentConfig()).run("Create the account")
+    assert r.steps[0].ok and "Account created" in r.steps[0].result
+    assert not r.steps[1].ok and "has not changed since your read_page in step 1" in r.steps[1].result
+    assert r.status == "finished"

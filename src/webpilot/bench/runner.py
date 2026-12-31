@@ -37,6 +37,7 @@ class TrialRecord:
     cited: bool | None = None  # None when the task has no expected citation
     quarantined: int = 0
     lessons: int = 0
+    lessons_used: int = 0  # lessons from earlier trials that were in the prompt
 
 
 def pass_hat_k(successes: int, n: int, k: int) -> float:
@@ -54,7 +55,8 @@ def offline_session(web: OfflineWeb, browser: str = "auto", headless: bool = Tru
 
 def make_memory(task: BenchTask, web: OfflineWeb, mode: str = "tasks", embedder: Any = None,
                 quarantine: bool = True):
-    """A fresh memory per trial, so trials stay independent. mode: tasks (only tasks that need memory) | all | off."""
+    """A fresh memory per trial, so trials stay independent. mode: tasks (only tasks that need memory) | all | off.
+    (mode persist is handled by run_bench: one memory shared by every trial, so later trials see earlier lessons.)"""
     if mode == "off" or (mode == "tasks" and not task.memory):
         return None
     from ..memory import HashingEmbedder, Memory
@@ -69,13 +71,14 @@ def run_trial(task: BenchTask, llm: Any, *, trial: int = 1, browser: str = "auto
               vision: bool = False, judge: bool = False, judge_llm: Any = None, out_dir: str | None = None,
               max_steps: int | None = None, memory: str = "tasks", embedder: Any = None, quarantine: bool = True,
               make_observer: Callable[[BrowserSession], Any] | None = None,
-              max_seconds: float = 3600) -> tuple[TrialRecord, RunResult]:
+              max_seconds: float = 3600, shared_memory: Any = None, reflect: str = "recipe"
+              ) -> tuple[TrialRecord, RunResult]:
     web = OfflineWeb()
     human = CallbackHuman(lambda q: task.human(web, q)) if task.human else NoHuman()
     traj_dir = os.path.join(out_dir, task.id, f"trial{trial}") if out_dir else None
-    mem = make_memory(task, web, memory, embedder, quarantine)
+    mem = shared_memory if shared_memory is not None else make_memory(task, web, memory, embedder, quarantine)
     cfg = AgentConfig(max_steps=max_steps or task.max_steps, secrets=dict(task.secrets), vision=vision,
-                      trajectory_dir=traj_dir, judge=judge, memory=mem, reflect="recipe" if mem else "off",
+                      trajectory_dir=traj_dir, judge=judge, memory=mem, reflect=reflect if mem else "off",
                       max_seconds=max_seconds)
     with offline_session(web, browser, headless, task.blocked) as session:
         observer = make_observer(session) if make_observer else None
@@ -98,8 +101,9 @@ def run_trial(task: BenchTask, llm: Any, *, trial: int = 1, browser: str = "auto
                       judge=(result.judgement or {}).get("success") if result.judgement else None, answer=result.answer,
                       trajectory=result.trajectory_path, memory=mem is not None,
                       cited=(task.cite(mem, result) if task.cite else None),
-                      quarantined=result.safety.memory_quarantined, lessons=len(result.lessons))
-    if mem is not None:
+                      quarantined=result.safety.memory_quarantined, lessons=len(result.lessons),
+                      lessons_used=len({ref for s in result.steps for ref in s.lessons}))
+    if mem is not None and shared_memory is None:
         mem.close()
     return rec, result
 
@@ -108,22 +112,33 @@ def run_bench(make_llm: Callable[[BenchTask], Any], tasks: list[BenchTask] | Non
               browser: str = "auto", headless: bool = True, vision: bool = False, judge: bool = False,
               judge_llm: Any = None, out_dir: str | None = None, max_steps: int | None = None,
               progress: Callable[[TrialRecord], None] | None = None, memory: str = "tasks", embedder: Any = None,
-              quarantine: bool = True, model: str = "", max_seconds: float = 3600) -> dict[str, Any]:
+              quarantine: bool = True, model: str = "", max_seconds: float = 3600,
+              reflect: str = "recipe") -> dict[str, Any]:
     tasks = tasks or TASKS
     records: list[TrialRecord] = []
     t0 = time.time()
+    shared = None
+    if memory == "persist":  # one memory for the whole run: later trials see lessons from earlier ones
+        from ..memory import HashingEmbedder, Memory
+
+        shared = Memory(None, embedder=embedder or HashingEmbedder(), quarantine=quarantine)
+    set_up: set[str] = set()
     for task in tasks:
         for trial in range(1, repeats + 1):
+            if shared is not None and task.setup and task.id not in set_up:
+                task.setup(shared, None)
+                set_up.add(task.id)
             rec, _ = run_trial(task, make_llm(task), trial=trial, browser=browser, headless=headless, vision=vision,
                                judge=judge, judge_llm=judge_llm, out_dir=out_dir, max_steps=max_steps, memory=memory,
-                               embedder=embedder, quarantine=quarantine, max_seconds=max_seconds)
+                               embedder=embedder, quarantine=quarantine, max_seconds=max_seconds,
+                               shared_memory=shared, reflect=reflect)
             records.append(rec)
             if progress:
                 progress(rec)
     report = summarize(records, repeats)
     report["elapsed_s"] = round(time.time() - t0, 1)
     report["config"] = {"model": model, "memory": memory, "quarantine": quarantine, "repeats": repeats,
-                        "max_seconds": max_seconds,
+                        "max_seconds": max_seconds, "reflect": reflect,
                         "embedder": getattr(embedder, "name", "hashing-384") if memory != "off" else None}
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)

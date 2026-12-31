@@ -195,8 +195,12 @@ def cmd_demo(a) -> int:
     if record_dir:
         os.makedirs(record_dir, exist_ok=True)
     t0 = time.monotonic()
-    results = run_demo(llm_for, memory, scenes, browser=a.browser, headless=not (a.headed or a.live), live=a.live,
-                       record_dir=record_dir, frames=a.frames, ask_llm=ask_llm)
+    try:
+        results = run_demo(llm_for, memory, scenes, browser=a.browser, headless=not (a.headed or a.live), live=a.live,
+                           record_dir=record_dir, frames=a.frames, ask_llm=ask_llm)
+    except BaseException:
+        memory.close()
+        raise
     print("\n━━ Summary ━━")
     for r in results:
         mark = "✓" if r.passed else ("✗" if r.passed is False else "-")
@@ -334,7 +338,7 @@ def cmd_bench(a) -> int:
     report = run_bench(make, tasks, a.repeats, browser=a.browser, headless=not a.headed, vision=a.vision,
                        judge=a.judge and not a.oracle, judge_llm=judge_llm, out_dir=out, progress=progress,
                        memory=a.memory_mode, embedder=embedder, quarantine=a.quarantine, model=model_name,
-                       max_seconds=a.max_seconds)
+                       max_seconds=a.max_seconds, reflect=a.reflect)
     print()
     print(markdown_summary(report))
     print(f"Results: {os.path.join(out, 'results.json')}")
@@ -563,8 +567,11 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--repeats", type=int, default=1, help="trials per task (pass^k uses these)")
     b.add_argument("--judge", action="store_true", help="also measure LLM-judge agreement with the checkers")
     b.add_argument("--judge-model", help="model spec for the judge (default: same as --model)")
-    b.add_argument("--memory", dest="memory_mode", default="tasks", choices=["tasks", "all", "off"],
-                   help="memory per trial: tasks (only memory tasks, default) | all | off (ablation)")
+    b.add_argument("--memory", dest="memory_mode", default="tasks", choices=["tasks", "all", "off", "persist"],
+                   help="memory per trial: tasks (only memory tasks, default) | all | off (ablation) | persist "
+                        "(one memory shared by all trials: later trials see earlier lessons)")
+    b.add_argument("--reflect", default="recipe", choices=["auto", "recipe", "llm", "off"],
+                   help="lessons after each memory trial (default recipe; auto adds model post-mortems of failures)")
     b.add_argument("--embed", default="hashing", help="embedder for benchmark memory: hashing (default, deterministic) "
                                                       "| auto | ollama:<model>")
     b.add_argument("--no-quarantine", dest="quarantine", action="store_false",

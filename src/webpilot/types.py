@@ -127,7 +127,8 @@ class RunResult:
         for s in self.steps[-max_steps:]:
             act = s.action or {}
             args = {k: v for k, v in (act.get("args") or {}).items() if k != "note"}
-            lines.append(f"{s.index}. {act.get('name', '-')} {args} -> {'ok' if s.ok else 'FAILED'}: "
-                         f"{s.result[:160]} | url={s.url}")
+            target = f" {s.target}" if s.target else ""
+            lines.append(f"{s.index}. {act.get('name', '-')}{target} {args} -> {'ok' if s.ok else 'FAILED'}: "
+                         f"{' '.join(s.result.split())[:160]} | url={s.url}")
         lines.append(f"Final: status={self.status}, claimed_success={self.success_claimed}, answer={self.answer[:300]!r}")
         return "\n".join(lines)
