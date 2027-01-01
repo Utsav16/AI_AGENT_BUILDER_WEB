@@ -26,7 +26,7 @@ Interactive elements get numbers, tables become `| a | b |` rows, and label text
 
 ## 2. One tool call per step, not code as the action
 
-**What I chose.** 12 tools with strict JSON schemas (14 with memory: `recall` and `remember`), and exactly one call per step.
+**What I chose.** 12 tools with strict JSON schemas (14 with memory: `recall` and `remember`), and exactly one call per step. A compiled skill can propose that call instead of the model.
 
 **What I weighed.** Recent browser agents let the model write Python against the browser in a REPL. That's more expressive, because it can batch many actions in one step.
 
@@ -210,6 +210,56 @@ Each attempt really performs its actions, so this is only for read-only tasks or
 - It records itself as a GIF.
 
 Details are in [MISSION_CONTROL.md](MISSION_CONTROL.md).
+
+## 15. Skills: compile the path, not a summary
+
+**What I chose.**
+- A successful run is compiled into a recipe that can be replayed (details in [SKILLS.md](SKILLS.md)).
+- Steps are written against element roles and names.
+- Search terms and chosen results become parameters.
+- Typed form data becomes a step the model fills in; it is never stored.
+- `SkillPolicy` wraps the model adapter and proposes the next recipe step whenever the page matches.
+
+**What I weighed:**
+- **Lessons only (section 12).** Cheaper, but the model still pays one CPU step per action.
+- **Scripts the model writes.** More general, but that means executing generated code.
+
+**Why.** The slow part of a local agent is deciding; most decisions on a repeat job are the same as last time. Replaying them needs no model, and because the policy only proposes tool calls, every replayed action still passes the safety layers.
+
+**Cost.** Skills generalise only to tasks phrased like the one they came from. A template match is strict by design: a wrong match is worse than no match. The model takes over as soon as the page stops matching.
+
+## 16. A data-flow firewall, not just an injection detector
+
+**What I chose.** Personal identifiers in your documents are registered, and every typed value and URL is checked against them. Sharing needs approval per value and site; only a hash of the value is stored. Details are in [SECURITY.md](SECURITY.md).
+
+**Why.** Detecting injections is a losing race. Controlling where your data can go is a property the agent keeps even when the detector misses.
+
+**Cost.**
+- It covers structured identifiers (emails, phones, cards), not free text.
+- The task-intent rule, which pre-approves the start site of a fill-in task, is a heuristic.
+
+## 17. Watchers learn an extractor once
+
+**What I chose.** The first check finds where the value lives: from the model's answer, or from the line that best matches the question. After that, checks apply an anchor-and-number extractor with no model. The watcher relearns if the anchor disappears.
+
+**Why.** Monitoring is the job where a model call per check is most wasteful.
+
+**Cost.** Pages that change layout need a relearn; ambiguous pages can pick the wrong number. The first check is shown to the user, so this is visible.
+
+## 18. The Deck: rules first, model second
+
+**Routing.**
+- The Deck routes each request with rules: brief, watch, compare, remember, ask, run.
+- It answers from memory before browsing, and prices across sites without a model.
+- A model is used only where judgement is needed.
+
+**Plumbing.**
+- The window and the agent share one Playwright process.
+- Database-only calls are answered inside `expose_binding`; browser work is queued for the main loop.
+
+**Design.**
+- The look is deliberate: a warm night palette, mono labels, hairline rules and one signal orange, with no gradients or emoji.
+- The chart palette (signal orange, slate blue, teal) passes an all-pairs colour-vision check in light and dark modes.
 
 ## What I'd do next
 

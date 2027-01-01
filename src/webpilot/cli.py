@@ -582,7 +582,7 @@ def cmd_deck(a) -> int:
     deck = Deck(memory=memory, llm=llm, model_factory=factory, model_label=label, demo=demo, browser=a.browser,
                 show_browser=a.show_browser, headless=a.headless, voice=not a.no_voice, record=a.record,
                 frames_dir=a.frames, auto_approve={"allow": True, "deny": False}.get(a.auto_approve),
-                auto_answer=a.auto_answer)
+                auto_answer=a.auto_answer, events_path=a.events)
     print(f"WebPilot Deck · {'offline demo sites' if demo else 'REAL WEB'} · memory {path} · model {label}")
     print("Close the Deck window (or press Ctrl+C here) to quit.")
     deck.open()
@@ -764,6 +764,7 @@ def build_parser() -> argparse.ArgumentParser:
     dk.add_argument("--no-voice", action="store_true", help="don't speak answers")
     dk.add_argument("--record", help="record the Deck to this GIF file")
     dk.add_argument("--frames", help="keep every recorded frame as a PNG in this folder")
+    dk.add_argument("--events", help="save the session's events as JSON (for the website's replay)")
     dk.add_argument("--script", help="commands to run one after another, separated by ';;' (recordings, demos)")
     dk.add_argument("--auto-approve", choices=["allow", "deny"], help="answer approvals automatically (recordings only)")
     dk.add_argument("--auto-answer", help="answer the agent's questions automatically (recordings only)")

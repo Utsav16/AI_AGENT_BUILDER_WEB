@@ -516,6 +516,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;font-family:var
     },
     refresh() { refresh(); if ($('v-watch').classList.contains('on')) loadWatch(); if ($('v-skills').classList.contains('on')) loadSkills(); },
     toast(e) { toast(e.text); },
+    suggest(e) { suggestions(e.items || []); },
   };
   window.Deck = {
     push(e) { const h = on[e.type]; if (h) h(e); return true; },

@@ -75,14 +75,14 @@ def run_trial(task: BenchTask, llm: Any, *, trial: int = 1, browser: str = "auto
               max_steps: int | None = None, memory: str = "tasks", embedder: Any = None, quarantine: bool = True,
               make_observer: Callable[[BrowserSession], Any] | None = None,
               max_seconds: float = 3600, shared_memory: Any = None, reflect: str = "recipe",
-              firewall: bool = True) -> tuple[TrialRecord, RunResult]:
+              firewall: bool = True, skills: bool = True) -> tuple[TrialRecord, RunResult]:
     web = OfflineWeb()
     human = CallbackHuman(lambda q: task.human(web, q)) if task.human else NoHuman()
     traj_dir = os.path.join(out_dir, task.id, f"trial{trial}") if out_dir else None
     mem = shared_memory if shared_memory is not None else make_memory(task, web, memory, embedder, quarantine)
     cfg = AgentConfig(max_steps=max_steps or task.max_steps, secrets=dict(task.secrets), vision=vision,
                       trajectory_dir=traj_dir, judge=judge, memory=mem, reflect=reflect if mem else "off",
-                      max_seconds=max_seconds, firewall=firewall)
+                      max_seconds=max_seconds, firewall=firewall, skills=skills)
     with offline_session(web, browser, headless, task.blocked) as session:
         observer = make_observer(session) if make_observer else None
         approver: Any = FixedApprover(task.approve)

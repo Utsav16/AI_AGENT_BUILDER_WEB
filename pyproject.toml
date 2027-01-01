@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "webpilot"
-version = "0.2.0"
-description = "A browser agent with long-term memory: local Qwen3 via Ollama (or Claude), hybrid RAG with poisoning defence, lessons from experience, a live Mission Control and an offline benchmark."
+version = "0.3.0"
+description = "A web operator you talk to: it remembers what it reads (hybrid RAG with a quarantine), compiles skills from its own runs, watches pages without a model, and blocks your data from leaking. Local Qwen3 via Ollama, or Claude."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
@@ -31,7 +31,7 @@ webpilot = "webpilot.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-webpilot = ["bench/sites/*/*", "bench/kb/*", "ui/*.html"]
+webpilot = ["bench/sites/*/*", "bench/kb/*", "ui/*.html", "deck/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

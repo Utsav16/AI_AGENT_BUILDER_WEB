@@ -109,3 +109,26 @@ def test_status_host_and_auto(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
     assert resolve_auto().startswith("claude:")
     json.dumps(st)
+
+
+def test_narrated_actions_are_read_and_constrained_retry_recovers():
+    from webpilot.llm.ollama import narrated_action
+
+    names = {t["name"] for t in tools_for(False)}
+    c = narrated_action('[4] button "Add to cart" -> ok: Clicked [4] button "Add to cart". | note: next I will check', names)
+    assert c.name == "click" and c.args["element_id"] == 4
+    c = narrated_action("Typed 'water bottle' into [1] 'Search products' and pressed Enter.", names)
+    assert c.name == "type_text" and c.args == {"element_id": 1, "text": "water bottle", "press_enter": True,
+                                                "note": c.args["note"]}
+    assert narrated_action("Selected 'Yearly' in [4] 'Billing'.", names).args["option"] == "Yearly"
+    assert narrated_action("I think the task is done.", names) is None
+    # a reply with no tool call at all: one retry under constrained decoding (format = the tool-call schema)
+    t = FakeTransport(chat(content="Let me think about what to do next."),
+                      {"message": {"content": '{"name": "finish", "arguments": {"answer": "done", "success": true}}'},
+                       "eval_count": 12, "prompt_eval_count": 100})
+    llm = OllamaLLM(transport=t)
+    r = llm.complete("s", [{"type": "text", "text": "TASK"}], tools_for(False))
+    assert r.tool_call.name == "finish" and len(t.calls) == 2
+    retry = t.calls[1][2]
+    assert "tools" not in retry and retry["format"]["properties"]["name"]["enum"][-1] == "finish"
+    assert r.usage.output_tokens == 52 and llm.warnings

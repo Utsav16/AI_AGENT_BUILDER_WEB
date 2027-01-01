@@ -60,12 +60,43 @@ def _http(host: str) -> Transport:
 
 
 _THINK_BLOCK = re.compile(r"<think>.*?</think>", re.S)
+# Small models sometimes narrate an action in the agent's own result format instead of calling a tool
+# ("[4] button "Add to cart" -> ok: Clicked [4] ..."). These patterns read the action they narrate.
+_NARRATED = [
+    (re.compile(r"\bClicked \[(\d+)\]"), lambda m: ("click", {"element_id": int(m.group(1))})),
+    (re.compile(r"\bTyped '((?:[^'\\]|\\.)*)' into \[(\d+)\](?:\s+'[^']*')?( and pressed Enter)?"),
+     lambda m: ("type_text", {"element_id": int(m.group(2)), "text": m.group(1), "press_enter": bool(m.group(3))})),
+    (re.compile(r"\bSelected '((?:[^'\\]|\\.)*)' in \[(\d+)\]"),
+     lambda m: ("select_option", {"element_id": int(m.group(2)), "option": m.group(1)})),
+]
+
+
+def narrated_action(content: str, tool_names: set[str]) -> ToolCall | None:
+    """The action a reply narrates in the agent's own result format, if any (the first one only)."""
+    best = None
+    for rx, make in _NARRATED:
+        m = rx.search(content or "")
+        if m and (best is None or m.start() < best[0]):
+            best = (m.start(), make(m))
+    if best is None or best[1][0] not in tool_names:
+        return None
+    name, args = best[1]
+    args["note"] = "(read from a reply that described the action instead of calling the tool)"
+    return ToolCall(name, args)
+
+
+def tool_call_schema(tools: list[dict[str, Any]]) -> dict[str, Any]:
+    """A JSON schema for one tool call; Ollama's `format` makes the model's output match it exactly."""
+    return {"type": "object", "properties": {"name": {"type": "string", "enum": [t["name"] for t in tools]},
+                                             "arguments": {"type": "object"}},
+            "required": ["name", "arguments"]}
 
 
 class OllamaLLM:
     def __init__(self, model: str = DEFAULT_MODEL, host: str | None = None, think: bool | str = False,
                  num_ctx: int = 12288, temperature: float = 0.2, keep_alive: str = "30m", timeout_s: float = 900,
-                 vision: bool = False, transport: Transport | None = None, max_retries: int = 1):
+                 vision: bool = False, transport: Transport | None = None, max_retries: int = 1,
+                 constrained_retry: bool = True):
         self.model = model
         self.host = ollama_host(host)
         self.think = think
@@ -75,6 +106,7 @@ class OllamaLLM:
         self.timeout_s = timeout_s
         self.vision = vision
         self.max_retries = max_retries
+        self.constrained_retry = constrained_retry
         self.warnings: list[str] = []
         self._t = transport or _http(self.host)
 
@@ -124,7 +156,7 @@ class OllamaLLM:
             return ToolCall(fn.get("name", ""), dict(args)), content, thinking
         from .openai_compat import extract_json_tool_call  # small models sometimes answer with JSON text
 
-        return extract_json_tool_call(content, tool_names), content, thinking
+        return (extract_json_tool_call(content, tool_names) or narrated_action(content, tool_names)), content, thinking
 
     def complete(self, system: str, user: list[dict[str, Any]], tools: list[dict[str, Any]]) -> LLMResponse:
         payload = self.build_payload(system, user, tools)
@@ -138,11 +170,35 @@ class OllamaLLM:
                 if attempt >= self.max_retries or "does not have model" in str(e) or "Cannot reach" in str(e):
                     raise
                 time.sleep(2)
+        names = {t["name"] for t in tools}
+        call, content, thinking = self.parse(data, names)
+        retried = False
+        if call is None and tools and self.constrained_retry:
+            # one retry under constrained decoding: the output can only be a valid {name, arguments} object
+            retry = dict(payload)
+            retry.pop("tools", None)
+            retry["format"] = tool_call_schema(tools)
+            retry["messages"] = payload["messages"] + [
+                {"role": "assistant", "content": content[:400] or "(no tool call)"},
+                {"role": "user", "content": "That was not a tool call. Reply with only the JSON for the one tool call "
+                                            "to make now: {\"name\": <tool>, \"arguments\": {...}}. Tools: " +
+                                            "; ".join(f"{t['name']}({', '.join(k for k in t['input_schema']['properties'])})"
+                                                      for t in tools)}]
+            try:
+                data2 = self._t("POST", "/api/chat", retry, self.timeout_s)
+                call2, _, _ = self.parse(data2, names)
+                if call2 is not None:
+                    call, retried = call2, True
+                    for k in ("prompt_eval_count", "eval_count", "prompt_eval_cached_count", "eval_duration"):
+                        data[k] = int(data.get(k) or 0) + int(data2.get(k) or 0)
+            except LLMError:
+                pass
         latency = awake_time() - t0
-        call, content, thinking = self.parse(data, {t["name"] for t in tools})
         usage = Usage(input_tokens=int(data.get("prompt_eval_count") or 0), output_tokens=int(data.get("eval_count") or 0),
                       cache_read_tokens=int(data.get("prompt_eval_cached_count") or 0), cost_usd=0.0)
         eval_s = (data.get("eval_duration") or 0) / 1e9
+        if retried:
+            self.warnings.append("a reply without a tool call was retried under constrained decoding")
         return LLMResponse(tool_call=call, text=content, usage=usage, stop_reason=str(data.get("done_reason", "")),
                            latency_s=latency, model=f"ollama:{self.model}", thinking=thinking,
                            tokens_per_s=round(usage.output_tokens / eval_s, 1) if eval_s else 0.0)

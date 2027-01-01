@@ -81,6 +81,8 @@ class Agent:
         self._page_fp = ""
         self._last_read: tuple | None = None
         self._flow = None
+        self._refusals: dict[str, int] = {}  # tool -> refused calls in a row (reset when the page changes)
+        self._refusal_fp = ""
         self._run_id = ""
         self._mem_stats: dict[str, Any] = {}
         self.session.dialog_handler = self._dialog_decision
@@ -149,6 +151,8 @@ class Agent:
         self._blocked_ids = set()
         self._recall_seen = {}
         self._last_read = None
+        self._refusals = {}
+        self._refusal_fp = ""
         self._run_id = run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + _secrets.token_hex(2)
         self._mem_stats = {"ingested": 0, "recalls": 0, "shown": set(), "facts_saved": 0}
         mem = self.memory
@@ -258,8 +262,19 @@ class Agent:
                 except Exception:
                     pass
             # ---- decide ----
+            # action masking: a tool refused twice on this page is taken off the list until the page changes, so a
+            # small model stuck in a "let me check again" loop has to choose something else (finish, go back, act)
+            if snap.fingerprint != self._refusal_fp:
+                self._refusal_fp = snap.fingerprint
+                self._refusals.pop("read_page", None)
+            masked = {name for name, n in self._refusals.items() if n >= 2}
+            offered = [t for t in tools if t["name"] not in masked] if masked else tools
+            if masked:
+                blocks[0]["text"] += ("\n\nNOTE: " + " and ".join(sorted(masked)) + " is not available right now: you "
+                                      "already have its result. Choose another action: finish if the task is done, or "
+                                      "go back and check something you have not seen yet.")
             try:
-                resp = llm.complete(system, blocks, tools)
+                resp = llm.complete(system, blocks, offered)
             except LLMError as e:
                 status, error = "error", str(e)
                 break
@@ -447,6 +462,7 @@ class Agent:
             return False, "recall needs a query.", False
         key = (" ".join(query.lower().split()), scope)
         if key in self._recall_seen:
+            self._refusals["recall"] = self._refusals.get("recall", 0) + 1
             return False, (f"You already searched memory for {query!r} in step {self._recall_seen[key]}; the results "
                            "are in your progress log and did not change. Use them: call finish with the answer and "
                            "cite the refs, or search for something different."), False
@@ -543,6 +559,7 @@ class Agent:
             if call.name == "read_page":
                 key = (url, self._page_fp)
                 if self._last_read and self._last_read[0] == key:
+                    self._refusals["read_page"] = self._refusals.get("read_page", 0) + 1
                     return False, (f"The page has not changed since your read_page in step {self._last_read[1]}, so its "
                                    "text is the same. Act on what you already know: call finish if the task is done, "
                                    "otherwise take a different action."), False

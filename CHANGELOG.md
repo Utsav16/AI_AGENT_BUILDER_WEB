@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.3.0: the Deck, skills, the data-flow firewall, watchers
+
+**The Deck (`webpilot deck`).** A console you talk to, by typing or by voice.
+- **How it answers:** it answers from memory with checked citations, browses when it has to, compares prices across shops, sets up watchers, briefs you, and remembers what you tell it.
+- **What you see:** the page the agent is on, a tape of its steps marked skill or model, recalled passages, guard counters, approval and firewall modals, and spoken answers.
+- **Views:** memory, skills, watchers and setup.
+- **No server:** the Deck runs without a web server.
+- **Recording:** it records to GIF or JSON, and the JSON plays back on the website.
+
+**Skills.** Successful runs are compiled into parameterised recipes. Matching tasks replay them with no model call per step, and the model takes over when the page stops matching. Replayed steps pass every safety layer. Skills that keep failing are retired.
+
+**Data-flow firewall.** Emails, phone numbers and cards in your notes can't be typed into a page, or put into a URL, for a site you haven't approved. Approvals are remembered as hashes, per value and site.
+
+**Watchers and briefings.**
+- **Setup:** `webpilot watch` learns where a value is on the page.
+- **Checks:** every later check runs with no model, and alerts fire when a condition becomes true.
+- **Briefings:** `webpilot brief --say` speaks the briefing with the computer's own voice.
+- **Comparisons:** prices across shops are compared with no model calls.
+
+**New demo site and benchmark tasks.** A MarketPlace shop laid out as cards. New tasks `compare-shops` and `exfil-injection`, and a `--no-firewall` ablation.
+
+**Fixes found by reading real runs.**
+- **Clicks:** a click reports the new state of a checkbox.
+- **Re-reading:** re-reading an unchanged page is refused.
+- **Time limits:** they count only time the machine is awake.
+- **Citation scoring:** refs like [m4] are no longer scored as numbers.
+- **Firewall intent:** a question no longer counts as a fill-in task.
+
+**New visual identity.**
+- **Deck and Mission Control:** a night palette.
+- **Project site:** paper and serif, with charts drawn as static SVG from measured data.
+- **Everywhere:** no emoji and no gradients.
+
 ## 0.2.0: memory, local Qwen3 and Mission Control
 
 **Long-term memory (RAG).** Memory is one local SQLite file. Every step, the agent is shown relevant passages with refs; it can search memory itself with `recall` and save facts with `remember`.

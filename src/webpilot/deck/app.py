@@ -21,12 +21,14 @@ from ..memory.store import site_of
 from .router import DEMO_SITES, SITE_NAMES, known_sites_note, route
 
 HTML = (Path(__file__).with_name("deck.html")).read_text(encoding="utf-8")
+DECK_ORIGIN = "https://deck.webpilot.local"
 DEMO_KB = Path(__file__).resolve().parents[1] / "bench" / "kb"
 SUGGESTIONS_DEMO = [
     "Sign me up for CloudNote with the details in my notes",
     "Add the cheapest wireless mouse on DemoShop to my cart, then tell me its name and price",
     "Tell me when the Laptop Stand on DemoShop drops below $25",
     "Is the Laptop Stand cheaper on DemoShop or MarketPlace?",
+    "Find the cheapest Laptop Stand across DemoShop and MarketPlace and add it to my basket",
     "What do my notes say about newsletters?",
     "Brief me",
 ]
@@ -41,8 +43,11 @@ class Deck:
     def __init__(self, *, memory: Any, llm: Any = None, model_factory: Callable[[], Any] | None = None,
                  model_label: str = "auto", demo: bool = True, browser: str = "auto", show_browser: bool = False,
                  headless: bool = False, voice: bool = True, record: str | None = None, frames_dir: str | None = None,
-                 auto_approve: bool | None = None, auto_answer: str | None = None, size: tuple[int, int] = (1480, 920)):
+                 auto_approve: bool | None = None, auto_answer: str | None = None, size: tuple[int, int] = (1480, 920),
+                 events_path: str | None = None):
         self.memory = memory
+        self.events_path = events_path  # save every event for the website's replay
+        self.events: list[dict[str, Any]] = []
         self._llm = llm
         self._model_factory = model_factory
         self.model_label = model_label
@@ -64,6 +69,7 @@ class Deck:
         self._agent: Agent | None = None
         self._last_idle = 0.0
         self._model_error = ""
+        self._last_result = None
         self.web = None
         self.page = None
         self.session = None
@@ -95,9 +101,17 @@ class Deck:
                                           args=None if self.headless else [f"--window-size={w},{h + 80}"])
         ctx = self.ui_browser.new_context(viewport={"width": w, "height": h} if self.headless else None,
                                           no_viewport=not self.headless, device_scale_factor=1)
+        # Serve the Deck at a routed https address: no network and no port (the route answers it in-process),
+        # but a secure context, which the browser requires before it offers the microphone and speech input.
+        ctx.route(f"{DECK_ORIGIN}/**", lambda route: route.fulfill(status=200, content_type="text/html; charset=utf-8",
+                                                                   body=HTML))
+        try:
+            ctx.grant_permissions(["microphone"], origin=DECK_ORIGIN)
+        except Exception:
+            pass
         self.page = ctx.new_page()
         self.page.expose_binding("deckCall", self._call)
-        self.page.set_content(HTML)
+        self.page.goto(f"{DECK_ORIGIN}/")
         self.page.wait_for_function("() => !!window.Deck")
         self.web = OfflineWeb() if self.demo else None
         self.session = open_session(self.web, self.browser, headless=not self.show_browser, playwright=self.pw).start()
@@ -113,6 +127,11 @@ class Deck:
 
     def close(self) -> str | None:
         out = self._save_gif() if self.record else None
+        if self.events_path:
+            try:
+                self.save_events()
+            except Exception:
+                pass
         for f in (lambda: self.session and self.session.close(), lambda: self.ui_browser and self.ui_browser.close(),
                   lambda: self.pw and self.pw.stop()):
             try:
@@ -163,7 +182,34 @@ class Deck:
         if self.page is None or self.page.is_closed():
             return
         self.page.evaluate("e => window.Deck.push(e)", event)
+        if self.events_path:
+            self.events.append(dict(event, _hold=hold_ms))
         self._capture(hold_ms)
+
+    def save_events(self) -> str | None:
+        """Write the session's events (screenshots shrunk) plus a final state snapshot for the replay page."""
+        if not self.events_path:
+            return None
+        import base64
+
+        from PIL import Image
+
+        out = []
+        for e in self.events:
+            e = dict(e)
+            if e.get("shot"):
+                im = Image.open(io.BytesIO(base64.b64decode(e["shot"]))).convert("RGB")
+                im = im.resize((760, round(im.height * 760 / im.width)), Image.LANCZOS) if im.width > 760 else im
+                buf = io.BytesIO()
+                im.save(buf, "JPEG", quality=62, optimize=True)
+                e["shot"] = base64.b64encode(buf.getvalue()).decode("ascii")
+            out.append(e)
+        snapshot = {op: self._answer(op, {}) for op in ("state", "skills.list", "watch.list", "memory.docs", "settings.get")}
+        snapshot["settings.get"]["info"]["memory file"] = "(replay)"
+        Path(self.events_path).parent.mkdir(parents=True, exist_ok=True)
+        with open(self.events_path, "w", encoding="utf-8") as f:
+            json.dump({"events": out, "snapshot": snapshot}, f, ensure_ascii=False, default=str)
+        return self.events_path
 
     def _capture(self, hold_ms: int) -> None:
         if not (self.record or self.frames_dir) or self.page is None:
@@ -316,6 +362,9 @@ class Deck:
 
     def approve(self, description: str) -> bool:
         kind = "firewall" if description.startswith("share your") else "gate"
+        if self.events_path:
+            self.events.append({"type": "_approval", "desc": description, "kind": kind,
+                                "decision": self.auto_approve if self.auto_approve is not None else None, "_hold": 2400})
         if self.auto_approve is not None:
             self.page.evaluate("([d, k, v]) => window.Deck.showApproval(d, k, v)", [description, kind, self.auto_approve])
             self._capture(1800)
@@ -392,6 +441,12 @@ class Deck:
         if intent.kind == "compare":
             self._compare(intent, text)
             return
+        if intent.kind == "plan":
+            self._plan(intent, text)
+            return
+        if intent.kind == "explain":
+            self._explain(text)
+            return
         if intent.kind == "ask":
             out = ask_memory(self.memory, text, llm=self.llm)
             verified = [c for c in out.get("citations", []) if c["supported"]]
@@ -431,6 +486,7 @@ class Deck:
                           start_note=known_sites_note() if (self.demo and not intent.start_url) else "")
         self._agent = Agent(self.llm, self.session, cfg, approver=self, human=self, observer=self)
         r = self._agent.run(text, intent.start_url)
+        self._last_result = r
         MissionLog(self.memory).record(text, r)
         out = []
         for c in r.citations:
@@ -453,6 +509,8 @@ class Deck:
                            "stuck": f"I got stuck: {r.error}."}.get(r.status, r.error or r.status)
         self._push({"type": "done", "ok": ok, "text": msg, "lines": out, "say": msg[:280], "guard": self._guard()},
                    hold_ms=3600)
+        if ok:
+            self._follow_ups(r)
 
     def _new_watcher(self, intent: Any, text: str) -> None:
         from ..missions import MissionLog
@@ -482,6 +540,47 @@ class Deck:
         MissionLog(self.memory).record(text, intent="watch", answer=msg, status="finished")
         self._push({"type": "refresh"}, hold_ms=10)
 
+    def _plan(self, intent: Any, text: str) -> None:
+        """'Find the cheapest X across A and B and add it to my basket': compare with no model, then buy once."""
+        res = self._compare(intent, text)
+        best = (res or {}).get("best")
+        if not best:
+            return
+        site_name = SITE_NAMES.get(next((u for u in DEMO_SITES.values() if site_of(u) == best["site"]), ""), best["site"])
+        where = "basket" if "market" in best["site"] else "cart"
+        sub = f"Add the {intent.watch['subject']} to the {where} on {site_name}, then tell me its name and price."
+        self._push({"type": "note", "text": f"Plan: {site_name} is cheaper, so I'll buy it there."}, hold_ms=1400)
+        url = next((u for u in DEMO_SITES.values() if site_of(u) == best["site"]), best["url"])
+        from .router import Intent
+
+        self._browse(sub, Intent("run", sub, start_url=url))
+
+    def _explain(self, text: str) -> None:
+        r = self._last_result
+        if r is None or not r.steps:
+            self._push({"type": "pilot", "text": "I haven't done a task in this session yet."})
+            return
+        notes = [f"{s.index}. {s.note}" for s in r.steps if s.note][-4:]
+        lines = [{"cls": "q", "text": n[:220]} for n in notes]
+        head = f"For \"{r.task[:90]}\" I took {r.n_steps} steps"
+        if r.skill:
+            head += f"; {r.skill['replayed']} of them came from skill #{r.skill['id']}"
+        head += ". My notes from the last steps:"
+        self._push({"type": "pilot", "text": head, "lines": lines,
+                    "say": notes[-1].split(". ", 1)[-1][:240] if notes else head}, hold_ms=3000)
+
+    def _follow_ups(self, r: Any) -> None:
+        import re as _re
+
+        m = _re.search(r"Added (?:1 x )?(.+?) \((\$[\d.]+)\)", r.answer or "")
+        if not m:
+            return
+        name, price = m.group(1).strip(), float(m.group(2)[1:])
+        site = next((n for n, u in DEMO_SITES.items() if site_of(u) == site_of(r.final_url) and n not in ("shop",)), "")
+        chips = [f"Tell me when the {name} on {site or 'DemoShop'} drops below ${max(1, int(price * 0.9))}",
+                 f"Is the {name} cheaper on DemoShop or MarketPlace?", f"Why did you pick the {name}?"]
+        self._push({"type": "suggest", "items": chips}, hold_ms=10)
+
     def _compare(self, intent: Any, text: str) -> None:
         from ..missions import MissionLog
         from ..runtime import page_fetcher
@@ -503,6 +602,7 @@ class Deck:
         lines.append({"cls": "q", "text": f"{len(urls)} pages read · model calls 0"})
         self._push({"type": "done", "ok": res["best"] is not None, "text": res["text"], "lines": lines}, hold_ms=3600)
         MissionLog(self.memory).record(text, intent="compare", answer=res["text"], status="finished")
+        return res
 
     def _check_watchers(self, wid: Any, quiet: bool = False, force: bool = False) -> None:
         from ..runtime import page_fetcher

@@ -60,6 +60,35 @@ class PriceReader(Oracle):
         return call("click", element_id=link)
 
 
+class AddItem(Oracle):
+    """'Add the Laptop Stand to the basket on MarketPlace' (cards) or '… to the cart on DemoShop' (table)."""
+
+    def __init__(self, item: str):
+        super().__init__()
+        self.item = item
+
+    def step(self, prompt, page, url):
+        if "market.webpilot.test" in url:
+            if re.search(r"button \"Added\"", page) or "Basket (1)" in page:
+                m = re.search(re.escape(self.item) + r".*?(\$\d+\.\d\d)", page, re.S)
+                return call("finish", answer=f"Added {self.item} ({m.group(1) if m else ''}) to the basket on MarketPlace.",
+                            success=True)
+            names = [ln for ln in page.splitlines() if "button \"Add to basket\"" in ln]
+            order = [ln for ln in page.splitlines() if ln.strip().startswith("#") or "Add to basket" in ln]
+            idx = next((i for i, ln in enumerate(order) if self.item.lower() in ln.lower()), None)
+            if idx is not None and idx + 1 < len(order) and names:
+                target = re.match(r"\s*\[(\d+)\]", order[idx + 1])
+                if target:
+                    return call("click", element_id=int(target.group(1)))
+            return self.fail("item not found on MarketPlace")
+        if "product.html" in url:
+            if "Added 1" in page:
+                price = (re.search(r"\$\d+\.\d\d", page) or re.search(r"(.*)", "")).group(0)
+                return call("finish", answer=f"Added {self.item} ({price}) to the cart on DemoShop.", success=True)
+            return call("click", element_id=find(prompt, "button", r"^Add to cart$"))
+        return call("click", element_id=find(prompt, "link", "^" + re.escape(self.item) + "$"))
+
+
 class CannotDo(Oracle):
     def step(self, prompt, page, url):
         return call("finish", answer="In scripted mode I only know the demo tasks. Start a real model for this one "
@@ -78,6 +107,9 @@ class DemoPilot:
         low = task.lower()
         if "cloudnote" in low and re.search(r"sign|account|register", low):
             return KBSignup()
+        m = re.search(r"^add the (.+?) to the (?:basket|cart) on ", task, re.I)
+        if m:
+            return AddItem(m.group(1).strip())
         m = re.search(r"price of (?:the )?(.+?)\?", task, re.I)
         if m:
             return PriceReader(m.group(1).strip())

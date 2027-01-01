@@ -42,7 +42,7 @@ ACTION = re.compile(r"\b(add|buy|order|sign ?up|sign me up|create|register|log ?
 
 @dataclass
 class Intent:
-    kind: str  # run | ask | watch | compare | brief | remember
+    kind: str  # run | ask | watch | compare | plan | explain | brief | remember
     text: str
     start_url: str | None = None
     watch: dict[str, Any] = field(default_factory=dict)
@@ -101,6 +101,16 @@ def route(text: str, sites: dict[str, str] | None = None) -> Intent:
     if re.search(r"\b(?:tell|let|notify|alert|ping|warn) me(?: know)? (?:when|if)\b|^(?:watch|monitor|keep an eye on)\b",
                  low):
         return Intent("watch", t, start_url=start, watch=_watch_spec(t, start), why="watch words")
+    if re.match(r"^(?:why|how come|explain)\b", low):
+        return Intent("explain", t, why="asks about the last mission")
+    buy = re.search(r"\bcheapest\s+(.+?)\s+(?:across|between|on|from)\s+(.+?)\s+and\s+(?:add|buy|put|order)\b", t, re.I)
+    if buy:
+        named = [u for n, u in sites.items() if re.search(r"\b" + re.escape(n) + r"\b", buy.group(2).lower())]
+        urls = list(dict.fromkeys(named)) or ([sites["demoshop"], sites["marketplace"]] if "marketplace" in sites else [])
+        subj = re.sub(r"(?i)^the\s+", "", buy.group(1).strip())
+        if len(urls) >= 2:
+            return Intent("plan", t, start_url=urls[0], watch={"subject": subj, "urls": urls},
+                          why="compare, then buy where it is cheapest")
     cmp_ = re.search(r"\b(?:compare|which (?:shop|site|store) (?:sells|has)|where is|is (?:the )?.+? cheaper)\b", low)
     if cmp_ and (re.search(r"\bcompare\b", low) or "cheaper" in low):
         named = [u for n, u in sites.items() if re.search(r"\b" + re.escape(n) + r"\b", low)]

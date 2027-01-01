@@ -173,3 +173,28 @@ def test_rereading_an_unchanged_page_is_refused():
     assert r.steps[0].ok and "Account created" in r.steps[0].result
     assert not r.steps[1].ok and "has not changed since your read_page in step 1" in r.steps[1].result
     assert r.status == "finished"
+
+
+def test_a_tool_refused_twice_is_masked_until_the_page_changes():
+    s = PageSession(['[1] link "Help"'])
+    s.read_text = lambda n=6000: "Added 1 x Wireless Mouse Silent to your cart."
+    seen = []
+
+    class Probe:
+        model = "probe"
+
+        def __init__(self):
+            self.n = 0
+
+        def complete(self, system, user, tools):
+            from webpilot.types import LLMResponse, ToolCall
+
+            self.n += 1
+            seen.append([t["name"] for t in tools])
+            name = "read_page" if "read_page" in seen[-1] else "finish"
+            args = {"note": ""} if name == "read_page" else {"answer": "Added it ($19.99).", "success": True, "note": ""}
+            return LLMResponse(tool_call=ToolCall(name, args))
+
+    r = Agent(Probe(), s, AgentConfig()).run("Add the mouse to the cart")
+    assert r.status == "finished" and r.n_steps == 4
+    assert "read_page" in seen[0] and "read_page" in seen[2] and "read_page" not in seen[3]
