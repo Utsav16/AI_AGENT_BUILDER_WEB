@@ -566,6 +566,38 @@ def cmd_skills(a) -> int:
     return 0
 
 
+def cmd_deck(a) -> int:
+    from .deck.app import Deck, demo_memory_path
+    from .memory import Memory, default_memory_path, make_embedder
+
+    demo = not a.real_web
+    path = a.memory or (demo_memory_path() if demo else default_memory_path())
+    memory = Memory(path, embedder=make_embedder(a.embed, a.base_url if str(a.model).startswith("ollama") else None))
+    if a.model == "oracle":
+        from .deck.oracle import DemoPilot
+
+        llm, factory, label = DemoPilot(), None, "scripted demo pilot"
+    else:
+        llm, factory, label = None, (lambda: _llm(a)), a.model
+    deck = Deck(memory=memory, llm=llm, model_factory=factory, model_label=label, demo=demo, browser=a.browser,
+                show_browser=a.show_browser, headless=a.headless, voice=not a.no_voice, record=a.record,
+                frames_dir=a.frames, auto_approve={"allow": True, "deny": False}.get(a.auto_approve),
+                auto_answer=a.auto_answer)
+    print(f"WebPilot Deck · {'offline demo sites' if demo else 'REAL WEB'} · memory {path} · model {label}")
+    print("Close the Deck window (or press Ctrl+C here) to quit.")
+    deck.open()
+    try:
+        deck.run(script=[c.strip() for c in a.script.split(";;") if c.strip()] if a.script else None)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        out = deck.close()
+        memory.close()
+        if out:
+            print(f"Recording: {out}")
+    return 0
+
+
 def cmd_report(a) -> int:
     from .report import write_report
 
@@ -721,6 +753,21 @@ def build_parser() -> argparse.ArgumentParser:
     so.add_argument("--num-ctx", type=int, default=12288)
     so.add_argument("--no-test", action="store_true")
     so.set_defaults(fn=cmd_setup_ollama)
+
+    dk = sub.add_parser("deck", help="the Deck: talk to WebPilot (typed or spoken); it browses, remembers, watches, briefs")
+    model_args(dk)
+    dk.add_argument("--real-web", action="store_true", help="browse the real web (default: the offline demo sites)")
+    dk.add_argument("--memory", help="memory file (default: ~/.webpilot/deck-demo.db on the demo, else memory.db)")
+    dk.add_argument("--embed", default="auto")
+    dk.add_argument("--show-browser", action="store_true", help="show the agent's own browser window too")
+    dk.add_argument("--headless", action="store_true", help="run the Deck window headless (recordings, tests)")
+    dk.add_argument("--no-voice", action="store_true", help="don't speak answers")
+    dk.add_argument("--record", help="record the Deck to this GIF file")
+    dk.add_argument("--frames", help="keep every recorded frame as a PNG in this folder")
+    dk.add_argument("--script", help="commands to run one after another, separated by ';;' (recordings, demos)")
+    dk.add_argument("--auto-approve", choices=["allow", "deny"], help="answer approvals automatically (recordings only)")
+    dk.add_argument("--auto-answer", help="answer the agent's questions automatically (recordings only)")
+    dk.set_defaults(fn=cmd_deck)
 
     w = sub.add_parser("watch", help="watchers: alert me when a value on a page changes or crosses a threshold")
     ws = w.add_subparsers(dest="watch_cmd", required=True)

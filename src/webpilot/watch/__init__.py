@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS watchers(
   every_min INTEGER NOT NULL DEFAULT 60, extractor TEXT, last_value TEXT, last_display TEXT, last_checked REAL NOT NULL DEFAULT 0,
   checks INTEGER NOT NULL DEFAULT 0, model_checks INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1,
   created REAL NOT NULL, site TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS watch_values(watcher_id INTEGER NOT NULL, time REAL NOT NULL, value TEXT);
 CREATE TABLE IF NOT EXISTS alerts(
   id INTEGER PRIMARY KEY, watcher_id INTEGER NOT NULL, time REAL NOT NULL, value TEXT, previous TEXT,
   message TEXT NOT NULL, seen INTEGER NOT NULL DEFAULT 0);
@@ -243,6 +244,11 @@ class WatchStore:
         sql = "SELECT * FROM alerts WHERE time>=?" + (" AND seen=0" if unseen_only else "") + " ORDER BY time DESC"
         return [dict(r) for r in self.db.execute(sql, (since,))]
 
+    def history(self, wid: int, n: int = 24) -> list[tuple[float, Any]]:
+        rows = self.db.execute("SELECT time, value FROM watch_values WHERE watcher_id=? ORDER BY time DESC LIMIT ?",
+                               (wid, n)).fetchall()
+        return [(r[0], json.loads(r[1])) for r in reversed(rows)]
+
     def mark_seen(self) -> None:
         self.db.execute("UPDATE alerts SET seen=1")
         self.db.commit()
@@ -295,6 +301,7 @@ def check(w: Watcher, store: WatchStore, fetch: Fetch, learner: Learner | None =
         return CheckResult(w, None, "", w.last_value, False, f"{w.name}: could not find the value on the page.",
                            used_model, error="value not found")
     value, display = got
+    store.db.execute("INSERT INTO watch_values(watcher_id, time, value) VALUES (?,?,?)", (w.id, time.time(), json.dumps(value)))
     previous = w.last_value
     fired = cond.holds(value, previous)
     if fired and cond.op in ("<", "<=", ">", ">=", "contains", "missing") and previous is not None:

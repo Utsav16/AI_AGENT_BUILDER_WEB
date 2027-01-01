@@ -77,6 +77,25 @@ class NetworkPolicy:
 Router = Callable[[Any], bool]  # receives a Playwright Route; returns True if it handled it
 
 
+def launch_chromium(pw: Any, choice: str = "auto", headless: bool = True, args: list[str] | None = None):
+    """Launch a Chromium-based browser: the bundled Chromium, else Edge, else Chrome (or the one asked for)."""
+    order = {"auto": [None, "msedge", "chrome"], "chromium": [None], "msedge": ["msedge"], "edge": ["msedge"],
+             "chrome": ["chrome"]}.get(choice, [choice])
+    errors = []
+    for channel in order:
+        try:
+            kwargs: dict[str, Any] = {"headless": headless}
+            if args:
+                kwargs["args"] = args
+            if channel:
+                kwargs["channel"] = channel
+            return pw.chromium.launch(**kwargs)
+        except Exception as e:  # missing executable -> try the next channel
+            errors.append(f"{channel or 'bundled chromium'}: {str(e).splitlines()[0][:160]}")
+    raise RuntimeError("could not start a Chromium-based browser. Run `playwright install chromium`, "
+                       "or install Edge/Chrome.\n" + "\n".join(errors))
+
+
 class BrowserSession:
     def __init__(self, browser: str = "auto", headless: bool = True, viewport: tuple[int, int] = (1280, 900),
                  policy: NetworkPolicy | None = None, router: Router | None = None,
@@ -122,20 +141,7 @@ class BrowserSession:
         return self
 
     def _launch(self):
-        chromium = self._pw.chromium
-        order = {"auto": [None, "msedge", "chrome"], "chromium": [None], "msedge": ["msedge"], "edge": ["msedge"],
-                 "chrome": ["chrome"]}.get(self.browser_choice, [self.browser_choice])
-        errors = []
-        for channel in order:
-            try:
-                kwargs = {"headless": self.headless}
-                if channel:
-                    kwargs["channel"] = channel
-                return chromium.launch(**kwargs)
-            except Exception as e:  # missing executable -> try the next channel
-                errors.append(f"{channel or 'bundled chromium'}: {str(e).splitlines()[0][:160]}")
-        raise RuntimeError("could not start a Chromium-based browser. Run `playwright install chromium`, "
-                           "or install Edge/Chrome.\n" + "\n".join(errors))
+        return launch_chromium(self._pw, self.browser_choice, self.headless)
 
     def close(self) -> None:
         for closer in (lambda: self.context and self.context.close(), lambda: self._browser and self._browser.close(),

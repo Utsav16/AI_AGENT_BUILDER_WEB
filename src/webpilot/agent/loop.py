@@ -56,6 +56,7 @@ class AgentConfig:
     skills: bool = True  # with memory: replay matching skills, compile new ones from successful runs
     firewall: bool = True  # with memory: personal data from memory may not leave for a site you haven't approved
     should_stop: Callable[[], bool] | None = None  # checked before every step (the Deck's Stop button)
+    start_note: str = ""  # extra context shown under the task, e.g. the sites the Deck knows
 
 
 class Agent:
@@ -175,7 +176,7 @@ class Agent:
                          memory=(mem.stats() if mem is not None else None), secret_names=sorted(cfg.secrets))
         self._notify("on_start", task, start_url, self)
         last_result = "(start)"
-        start_note = ""
+        start_note = cfg.start_note
         if start_url:
             try:
                 last_result = self.session.goto(start_url)

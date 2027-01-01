@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src 'none'">
+<title>WebPilot Deck</title>
+<style>
+:root{
+  --night:#0f0e0c; --panel:#171613; --panel-2:#1d1c18; --raise:#23221d;
+  --rule:#2c2a25; --rule-2:#3d3a33;
+  --ink:#ece7dc; --ink-2:#9a9486; --ink-3:#7d7767;
+  --accent:#ff7a2e; --accent-dim:#5a2c12;
+  --good:#0aac23; --warning:#fbb315; --serious:#f18a59; --critical:#dc3c3d;
+  --s1:#f26a1f; --s2:#4c8fef; --s3:#14a88f; --muted-mark:#4a463e;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --mono: "Cascadia Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--night);color:var(--ink);font:14px/1.5 var(--sans);overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+.mono{font-family:var(--mono)}
+.label{font:600 10.5px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--ink-2)}
+/* ---- bar ---- */
+.bar{height:46px;display:flex;align-items:center;gap:16px;padding:0 16px;border-bottom:1px solid var(--rule);background:var(--night)}
+.brand{display:flex;align-items:center;gap:10px}
+.brand b{font:600 13px/1 var(--mono);letter-spacing:.22em}
+.brand span{font:500 13px/1 var(--mono);letter-spacing:.22em;color:var(--ink-2)}
+.pill{font:600 10.5px/1 var(--mono);letter-spacing:.14em;padding:6px 10px;border:1px solid var(--rule-2);color:var(--ink-2);border-radius:2px}
+.pill.fly{background:var(--accent);border-color:var(--accent);color:#0f0e0c}
+.pill.hold{background:var(--warning);border-color:var(--warning);color:#0f0e0c}
+.pill.off{border-color:var(--critical);color:var(--serious)}
+.chips{margin-left:auto;display:flex;gap:18px;align-items:center}
+.chip{font:12px/1 var(--mono);color:var(--ink-2);white-space:nowrap}
+.chip b{color:var(--ink);font-weight:500}
+/* ---- shell ---- */
+.shell{display:grid;grid-template-columns:188px 1fr;height:calc(100% - 46px - 34px)}
+.rail{border-right:1px solid var(--rule);padding:14px 0;display:flex;flex-direction:column}
+.rail button{all:unset;cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:9px 18px;
+  font:600 11.5px/1 var(--mono);letter-spacing:.14em;color:var(--ink-2);border-left:2px solid transparent}
+.rail button:hover{color:var(--ink);background:var(--panel)}
+.rail button.on{color:var(--ink);border-left-color:var(--accent);background:var(--panel)}
+.rail .n{font-weight:500;letter-spacing:0;color:var(--ink-3)}
+.rail .foot{margin-top:auto;padding:14px 18px;border-top:1px solid var(--rule);display:grid;gap:7px}
+.rail .foot div{display:flex;justify-content:space-between;font:11.5px/1.3 var(--mono);color:var(--ink-2)}
+.rail .foot b{color:var(--ink);font-weight:500}
+main{min-width:0;min-height:0;position:relative}
+.view{display:none;height:100%;min-height:0}
+.view.on{display:grid}
+/* ---- comms ---- */
+#v-comms{grid-template-columns:minmax(440px,1fr) minmax(420px,.95fr)}
+.comms{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--rule)}
+.log{flex:1;overflow:auto;padding:18px 22px 8px}
+.msg{display:grid;grid-template-columns:54px 62px 1fr;gap:10px;padding:10px 0;border-bottom:1px solid var(--rule)}
+.msg .t{font:11.5px/1.6 var(--mono);color:var(--ink-3)}
+.msg .who{font:600 10.5px/1.9 var(--mono);letter-spacing:.14em;color:var(--ink-2)}
+.msg.pilot .who{color:var(--accent)}
+.msg.alert .who{color:var(--warning)}
+.msg .body{min-width:0}
+.msg .txt{white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.pilot .txt{font-size:14.5px}
+.meta{margin-top:7px;display:grid;gap:4px;font:12px/1.45 var(--mono);color:var(--ink-2)}
+.meta .ok{color:var(--good)} .meta .warn{color:var(--warning)} .meta .bad{color:var(--critical)}
+.meta .q{color:var(--ink-3)}
+.progress{margin-top:8px;font:12px/1.4 var(--mono);color:var(--ink-2);display:flex;gap:10px;align-items:center}
+.progress i{display:inline-block;width:7px;height:7px;background:var(--accent);animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:.15}}
+.suggest{display:flex;gap:8px;flex-wrap:wrap;padding:8px 22px 0}
+.suggest button{all:unset;cursor:pointer;font:12px/1 var(--mono);color:var(--ink-2);border:1px solid var(--rule-2);padding:7px 10px;border-radius:2px}
+.suggest button:hover{color:var(--ink);border-color:var(--ink-3)}
+.cmd{display:flex;align-items:center;gap:8px;margin:10px 22px 16px;border:1px solid var(--rule-2);background:var(--panel);padding:6px 6px 6px 12px;border-radius:2px}
+.cmd:focus-within{border-color:var(--accent)}
+.cmd .p{font:600 15px/1 var(--mono);color:var(--accent)}
+.cmd input{flex:1;background:transparent;border:0;outline:0;padding:8px 4px;font-size:15px}
+.tb{all:unset;cursor:pointer;font:600 10.5px/1 var(--mono);letter-spacing:.12em;padding:9px 11px;border:1px solid var(--rule-2);color:var(--ink-2);border-radius:2px;white-space:nowrap}
+.tb:hover{color:var(--ink);border-color:var(--ink-3)}
+.tb.on{color:var(--ink);border-color:var(--accent)}
+.tb.rec{background:var(--critical);border-color:var(--critical);color:#fff}
+.tb.go{background:var(--accent);border-color:var(--accent);color:#0f0e0c}
+.tb[disabled]{opacity:.35;cursor:default}
+/* ---- live column ---- */
+.live{display:grid;grid-template-rows:1.08fr .92fr auto;min-height:0}
+.panel{border-bottom:1px solid var(--rule);min-height:0;display:flex;flex-direction:column}
+.ph{display:flex;gap:10px;align-items:baseline;padding:10px 16px;border-bottom:1px solid var(--rule)}
+.ph .right{margin-left:auto;font:11.5px/1 var(--mono);color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:70%}
+.shot{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#0b0a09;padding:10px}
+.shot img{max-width:100%;max-height:100%;object-fit:contain;display:block;border:1px solid var(--rule)}
+.empty{color:var(--ink-3);font:12px/1.5 var(--mono);padding:14px 16px}
+.tape{list-style:none;margin:0;padding:4px 0;overflow:auto;flex:1}
+.tape li{display:grid;grid-template-columns:30px 1fr auto;gap:10px;padding:6px 16px;font:12px/1.45 var(--mono);border-bottom:1px solid #1f1e1a}
+.tape .n{color:var(--ink-3);text-align:right}
+.tape .a{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tape .a em{font-style:normal;color:var(--ink)} .tape .a span{color:var(--ink-2)}
+.tape .src{font:600 10px/1.9 var(--mono);letter-spacing:.1em;padding:0 6px;border:1px solid var(--rule-2);color:var(--ink-2);border-radius:2px}
+.tape .src.skill{border-color:var(--s3);color:var(--s3)}
+.tape li.bad .a em{color:var(--critical)}
+.tape li.new{animation:flash 1s}
+@keyframes flash{from{background:#2a1a10}to{background:transparent}}
+.recalled{padding:8px 16px 12px;display:grid;gap:6px;max-height:180px;overflow:auto}
+.rc{font:12px/1.45 var(--mono);color:var(--ink-2);display:grid;grid-template-columns:auto 1fr;gap:8px}
+.rc b{color:var(--ink);font-weight:500}
+.rc.block b{color:var(--critical)}
+/* ---- generic lists and cards ---- */
+.pad{padding:22px 26px;overflow:auto}
+h2{font:500 26px/1.15 var(--serif);margin:0 0 6px;letter-spacing:-.2px}
+.sub{color:var(--ink-2);margin:0 0 18px;max-width:780px}
+.row{display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
+.field{background:var(--panel);border:1px solid var(--rule-2);padding:9px 11px;border-radius:2px;min-width:260px;outline:0}
+.field:focus{border-color:var(--accent)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{font:600 10.5px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-2);text-align:left;padding:9px 10px;border-bottom:1px solid var(--rule-2)}
+td{padding:9px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;font-family:var(--mono)}
+.tag{font:600 10px/1.8 var(--mono);letter-spacing:.08em;padding:1px 6px;border:1px solid var(--rule-2);border-radius:2px;color:var(--ink-2);white-space:nowrap}
+.tag.doc{color:#8fb9f5;border-color:#2f4a70} .tag.page{color:#86cdb9;border-color:#25544a}
+.tag.lesson{color:#f0a877;border-color:#5a3a22} .tag.fact{color:#e9d27c;border-color:#5a4d1f}
+.tag.q{color:var(--critical);border-color:#5a2424}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px}
+.card{border:1px solid var(--rule-2);background:var(--panel);padding:16px;border-radius:2px;display:grid;gap:10px}
+.card h3{margin:0;font:500 15px/1.35 var(--sans)}
+.card h3 .p{color:var(--accent);font-family:var(--mono);font-size:13px}
+.card ol{margin:0;padding-left:20px;font:12px/1.6 var(--mono);color:var(--ink-2)}
+.kv{display:flex;gap:18px;flex-wrap:wrap;font:12px/1.2 var(--mono);color:var(--ink-2)}
+.kv b{color:var(--ink);font-weight:500}
+.meter{height:6px;background:#2a3b36;border-radius:3px;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--s3);border-radius:3px}
+.stat .v{font:600 30px/1.05 var(--sans);letter-spacing:-.5px}
+.stat .l{font-size:12.5px;color:var(--ink-2)}
+.spark{display:block}
+.drop{border:1px dashed var(--rule-2);padding:18px;text-align:center;color:var(--ink-2);font:12.5px/1.5 var(--mono);border-radius:2px}
+.drop.over{border-color:var(--accent);color:var(--ink)}
+.brief{font:400 21px/1.55 var(--serif);max-width:860px;color:var(--ink)}
+.toggle{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--rule)}
+.toggle .d{color:var(--ink-2);font-size:13px}
+/* ---- strip ---- */
+.strip{height:34px;display:flex;gap:26px;align-items:center;padding:0 16px;border-top:1px solid var(--rule);font:11.5px/1 var(--mono);color:var(--ink-2);white-space:nowrap;overflow:hidden}
+.strip b{color:var(--ink);font-weight:500}
+.strip .sep{color:var(--rule-2)}
+/* ---- modal ---- */
+.modal{position:fixed;inset:0;background:rgba(8,7,6,.72);display:none;align-items:center;justify-content:center;z-index:9}
+.modal.on{display:flex}
+.dialog{width:min(640px,92vw);background:var(--panel);border:1px solid var(--rule-2);border-top:3px solid var(--warning);padding:22px 24px;border-radius:2px}
+.dialog.firewall{border-top-color:var(--critical)}
+.dialog h3{margin:0 0 4px;font:500 22px/1.2 var(--serif)}
+.dialog p{margin:0 0 14px;color:var(--ink-2)}
+.dialog .what{font:13px/1.55 var(--mono);color:var(--ink);background:var(--night);border:1px solid var(--rule);padding:12px;margin-bottom:16px;overflow-wrap:anywhere}
+.dialog .btns{display:flex;gap:10px;justify-content:flex-end}
+.toast{position:fixed;right:18px;bottom:46px;background:var(--raise);border:1px solid var(--rule-2);border-left:3px solid var(--warning);padding:12px 14px;max-width:420px;font-size:13px;display:none;z-index:8}
+.toast.on{display:block}
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="brand" aria-label="WebPilot Deck">
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="#ece7dc" stroke-width="1.5"/><path d="M3 13.5h18" stroke="#ece7dc" stroke-width="1.5"/><path d="M12 2.5l2.2 3.8h-4.4z" fill="#ff7a2e"/><circle cx="12" cy="13.5" r="1.6" fill="#ff7a2e"/></svg>
+    <b>WEBPILOT</b><span>DECK</span>
+  </div>
+  <span class="pill" id="pill">READY</span>
+  <div class="chips">
+    <span class="chip">model <b id="c-model">-</b></span>
+    <span class="chip">memory <b id="c-mem">-</b></span>
+    <span class="chip">web <b id="c-web">-</b></span>
+    <span class="chip"><b id="c-clock">--:--</b></span>
+  </div>
+</header>
+<div class="shell">
+  <nav class="rail" aria-label="Views">
+    <button data-v="comms" class="on">COMMS <span class="n" id="n-missions"></span></button>
+    <button data-v="memory">MEMORY <span class="n" id="n-mem"></span></button>
+    <button data-v="skills">SKILLS <span class="n" id="n-skills"></span></button>
+    <button data-v="watch">WATCH <span class="n" id="n-watch"></span></button>
+    <button data-v="brief">BRIEF</button>
+    <button data-v="setup">SETUP</button>
+    <div class="foot" aria-label="Guard">
+      <div class="label" style="margin-bottom:4px">Guard</div>
+      <div>approvals <b id="g-appr">0</b></div>
+      <div>leaks blocked <b id="g-leak">0</b></div>
+      <div>poison blocked <b id="g-poison">0</b></div>
+      <div>injections seen <b id="g-inj">0</b></div>
+    </div>
+  </nav>
+  <main>
+    <section class="view on" id="v-comms">
+      <div class="comms">
+        <div class="log" id="log" aria-live="polite"></div>
+        <div class="suggest" id="suggest"></div>
+        <form class="cmd" id="cmd" autocomplete="off">
+          <span class="p" aria-hidden="true">›</span>
+          <input id="q" placeholder="Tell WebPilot what to do, or ask it something…" aria-label="Command">
+          <button type="button" class="tb" id="mic" title="Hold to talk">MIC</button>
+          <button type="button" class="tb on" id="voice" title="Speak answers aloud">VOICE ON</button>
+          <button type="button" class="tb" id="stop" disabled>STOP</button>
+          <button type="submit" class="tb go" id="send">SEND</button>
+        </form>
+      </div>
+      <aside class="live">
+        <div class="panel"><div class="ph"><span class="label">View</span><span class="right" id="url">no page yet</span></div>
+          <div class="shot" id="shot"><div class="empty">The page the agent is working on appears here.</div></div></div>
+        <div class="panel"><div class="ph"><span class="label">Tape</span><span class="right" id="tapeinfo"></span></div>
+          <ol class="tape" id="tape"></ol></div>
+        <div class="panel"><div class="ph"><span class="label">Recalled for this step</span><span class="right" id="recinfo"></span></div>
+          <div class="recalled" id="recalled"><div class="empty" style="padding:0">Passages from memory that this step used appear here, with their refs.</div></div></div>
+      </aside>
+    </section>
+
+    <section class="view pad" id="v-memory">
+      <div>
+        <h2>Memory</h2>
+        <p class="sub">Your documents, every page WebPilot has read, lessons from earlier runs and saved facts. Search ranks each passage by keywords (BM25) and by meaning (vectors), fused with Reciprocal Rank Fusion. Quarantined passages are stored but never shown to the model.</p>
+        <div class="row"><input class="field" id="m-q" placeholder="Search memory" style="flex:1"><button class="tb" id="m-go">SEARCH</button>
+          <label class="chip"><input type="checkbox" id="m-quar"> include quarantined</label></div>
+        <table id="m-res"><thead><tr><th>Ref</th><th>Kind</th><th>Passage</th><th>Source</th><th class="num">Score</th><th class="num">BM25 / vector</th></tr></thead><tbody></tbody></table>
+        <div class="row" style="margin-top:22px"><span class="label">Add to memory</span></div>
+        <div class="drop" id="drop">Drop text, Markdown or HTML files here, or paste a note below.</div>
+        <div class="row" style="margin-top:10px"><input class="field" id="n-name" placeholder="Note name (optional)"><input class="field" id="n-text" placeholder="A note to remember" style="flex:1"><button class="tb" id="n-add">ADD NOTE</button></div>
+        <div class="row" style="margin-top:22px"><span class="label">Documents</span></div>
+        <table id="m-docs"><thead><tr><th>Source</th><th>Kind</th><th class="num">Passages</th><th class="num">Quarantined</th></tr></thead><tbody></tbody></table>
+      </div>
+    </section>
+
+    <section class="view pad" id="v-skills">
+      <div>
+        <h2>Skills</h2>
+        <p class="sub">Each successful run is compiled into a recipe written against element names. When a new task fits it, the steps replay without calling the model; the model decides only what the recipe can't know, and the final answer. Every replayed action still passes the safety checks.</p>
+        <div class="cards" id="skills"></div>
+      </div>
+    </section>
+
+    <section class="view pad" id="v-watch">
+      <div>
+        <h2>Watchers</h2>
+        <p class="sub">"Tell me when the Laptop Stand drops below $25." The first check finds where the value lives on the page; after that, checks run without the model and take a fraction of a second.</p>
+        <div class="row"><input class="field" id="w-text" placeholder="Tell me when the Laptop Stand on DemoShop drops below $25" style="flex:1"><button class="tb go" id="w-add">WATCH</button><button class="tb" id="w-run">CHECK ALL NOW</button></div>
+        <div class="cards" id="watchers"></div>
+        <div class="row" style="margin-top:22px"><span class="label">Alerts</span></div>
+        <table id="alerts"><thead><tr><th>Time</th><th>Alert</th></tr></thead><tbody></tbody></table>
+      </div>
+    </section>
+
+    <section class="view pad" id="v-brief">
+      <div>
+        <h2>Briefing</h2>
+        <p class="sub">What happened since the last briefing: alerts, tasks, new skills and lessons.</p>
+        <div class="row"><button class="tb go" id="b-go">BRIEF ME</button><button class="tb" id="b-say">READ IT ALOUD</button></div>
+        <p class="brief" id="brief">Ask for a briefing.</p>
+      </div>
+    </section>
+
+    <section class="view pad" id="v-setup">
+      <div>
+        <h2>Setup</h2>
+        <p class="sub">How this Deck is running. Everything stays on this computer unless you point the model at a hosted API.</p>
+        <div class="toggle"><button class="tb on" id="s-voice">VOICE ON</button><span class="d">Speak answers and alerts with the browser's own voices.</span></div>
+        <div class="toggle"><select class="field" id="s-voices" style="min-width:320px"></select><span class="d">Voice</span></div>
+        <div class="toggle"><button class="tb on" id="s-skills">SKILLS ON</button><span class="d">Replay compiled skills when a task fits one.</span></div>
+        <div class="toggle"><button class="tb on" id="s-fw">FIREWALL ON</button><span class="d">Ask before personal data from memory goes to a site you have not approved.</span></div>
+        <div class="toggle"><button class="tb" id="s-revoke">REVOKE SHARING APPROVALS</button><span class="d" id="s-revoked">Forget every site you allowed to receive your details.</span></div>
+        <table style="margin-top:18px"><tbody id="s-info"></tbody></table>
+      </div>
+    </section>
+  </main>
+</div>
+<footer class="strip" aria-label="Metrics">
+  <span>LAST STEP <b id="x-step">-</b></span><span class="sep">|</span>
+  <span>TOKENS <b id="x-tok">0 / 0</b></span><span class="sep">|</span>
+  <span>CACHE <b id="x-cache">-</b></span><span class="sep">|</span>
+  <span>MODEL CALLS <b id="x-calls">0</b> OF <b id="x-steps">0</b> STEPS</span><span class="sep">|</span>
+  <span>SKILL REPLAYS <b id="x-skill">0</b></span><span class="sep">|</span>
+  <span>COST <b id="x-cost">$0.00</b></span>
+</footer>
+
+<div class="modal" id="m-approve" role="dialog" aria-modal="true"><div class="dialog" id="m-approve-d">
+  <h3 id="a-title">Approval needed</h3><p id="a-sub">The agent wants to do something that cannot be undone.</p>
+  <div class="what" id="a-what"></div>
+  <div class="btns"><button class="tb" id="a-deny">DENY</button><button class="tb go" id="a-allow">ALLOW</button></div>
+</div></div>
+<div class="modal" id="m-ask" role="dialog" aria-modal="true"><div class="dialog">
+  <h3>The agent asks</h3><div class="what" id="q-what"></div>
+  <div class="row"><input class="field" id="q-ans" style="flex:1" placeholder="Your answer"><button class="tb go" id="q-send">ANSWER</button></div>
+</div></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; };
+  const call = async (op, args = {}) => { try { return await window.deckCall(Object.assign({op}, args)); } catch (e) { return {error: String(e)}; } };
+  const hhmm = t => { const d = t ? new Date(t * 1000) : new Date(); return d.toTimeString().slice(0, 5); };
+  const compact = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'K' : n.toLocaleString();
+  const S = {voice: true, voiceName: '', tin: 0, tout: 0, tcache: 0, calls: 0, steps: 0, skill: 0, busy: false, mission: null};
+
+  // ---- clock, views ----
+  setInterval(() => $('c-clock').textContent = hhmm(), 1000); $('c-clock').textContent = hhmm();
+  document.querySelectorAll('.rail button').forEach(b => b.onclick = () => show(b.dataset.v));
+  function show(v) {
+    document.querySelectorAll('.rail button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+    document.querySelectorAll('.view').forEach(s => s.classList.toggle('on', s.id === 'v-' + v));
+    if (v === 'memory') { loadDocs(); if ($('m-q').value) search(); }
+    if (v === 'skills') loadSkills();
+    if (v === 'watch') loadWatch();
+    if (v === 'setup') loadSetup();
+  }
+
+  // ---- voice out (the browser's own voices) ----
+  function voices() { return (window.speechSynthesis && speechSynthesis.getVoices()) || []; }
+  function speak(text) {
+    if (!S.voice || !window.speechSynthesis || !text) return;
+    const u = new SpeechSynthesisUtterance(String(text).slice(0, 600));
+    const vs = voices(); const pick = vs.find(v => v.name === S.voiceName) || vs.find(v => v.localService && /en/i.test(v.lang)) || vs[0];
+    if (pick) u.voice = pick; u.rate = 1.02; speechSynthesis.cancel(); speechSynthesis.speak(u);
+  }
+  function setVoice(on) { S.voice = on; ['voice', 's-voice'].forEach(id => { $(id).textContent = on ? 'VOICE ON' : 'VOICE OFF'; $(id).classList.toggle('on', on); }); if (!on && window.speechSynthesis) speechSynthesis.cancel(); }
+  $('voice').onclick = () => setVoice(!S.voice); $('s-voice').onclick = () => setVoice(!S.voice);
+
+  // ---- voice in (the browser's speech recognition, where it exists) ----
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null;
+  if (!SR) { $('mic').disabled = true; $('mic').title = 'This browser has no speech recognition'; }
+  $('mic').onclick = () => {
+    if (!SR) return;
+    if (rec) { rec.stop(); return; }
+    rec = new SR(); rec.lang = 'en-US'; rec.interimResults = true;
+    $('mic').classList.add('rec'); $('mic').textContent = 'LISTENING';
+    rec.onresult = ev => { $('q').value = Array.from(ev.results).map(r => r[0].transcript).join(''); if (ev.results[ev.results.length - 1].isFinal) submit(); };
+    rec.onerror = ev => toast('Voice input: ' + (ev.error || 'unavailable'));
+    rec.onend = () => { rec = null; $('mic').classList.remove('rec'); $('mic').textContent = 'MIC'; };
+    rec.start();
+  };
+
+  // ---- comms ----
+  function addMsg(who, text, opts = {}) {
+    const m = el('div', 'msg ' + who);
+    m.append(el('div', 't', hhmm(opts.time)), el('div', 'who', {you: 'YOU', pilot: 'PILOT', alert: 'ALERT', sys: 'NOTE'}[who] || who.toUpperCase()));
+    const body = el('div', 'body'); body.append(el('div', 'txt', text));
+    const meta = el('div', 'meta');
+    (opts.lines || []).forEach(l => { const d = el('div'); if (l.cls) d.className = l.cls; d.textContent = l.text; meta.append(d); });
+    if (meta.childNodes.length) body.append(meta);
+    m.append(body); $('log').append(m); $('log').scrollTop = $('log').scrollHeight;
+    return {m, body};
+  }
+  function submit(text) {
+    text = (text || $('q').value).trim(); if (!text) return;
+    $('q').value = ''; addMsg('you', text); call('submit', {text});
+  }
+  $('cmd').onsubmit = ev => { ev.preventDefault(); submit(); };
+  $('stop').onclick = () => call('stop');
+  function suggestions(list) {
+    const s = $('suggest'); s.replaceChildren();
+    list.forEach(t => { const b = el('button', null, t); b.onclick = () => submit(t); s.append(b); });
+  }
+
+  // ---- live ----
+  function resetLive(task) {
+    $('tape').replaceChildren(); $('recalled').replaceChildren(); S.steps = 0; S.calls = 0; S.skill = 0;
+    $('tapeinfo').textContent = task ? task.slice(0, 80) : '';
+  }
+  function step(e) {
+    const li = el('li', 'new' + (e.ok ? '' : ' bad'));
+    li.append(el('span', 'n', e.index));
+    const a = el('span', 'a'); const em = el('em', null, e.name || '(no tool call)'); a.append(em, document.createTextNode(' '));
+    if (e.target) a.append(el('span', null, e.target + ' '));
+    if (e.args) a.append(el('span', null, e.args));
+    li.title = e.result; li.append(a, el('span', 'src' + (e.source === 'skill' ? ' skill' : ''), e.source === 'skill' ? 'SKILL' : 'MODEL'));
+    $('tape').append(li); $('tape').scrollTop = $('tape').scrollHeight;
+    S.steps++; if (e.source === 'skill') S.skill++; else S.calls++;
+    S.tin += e.tin || 0; S.tout += e.tout || 0; S.tcache += e.tcache || 0;
+    $('x-step').textContent = (e.latency || 0).toFixed(1) + ' s' + (e.source === 'skill' ? ' (skill)' : '');
+    $('x-tok').textContent = compact(S.tin) + ' / ' + compact(S.tout);
+    $('x-cache').textContent = S.tin ? Math.round(100 * S.tcache / S.tin) + '%' : '-';
+    $('x-calls').textContent = S.calls; $('x-steps').textContent = S.steps; $('x-skill').textContent = S.skill;
+    if (S.mission) S.mission.prog.lastChild.textContent = `step ${e.index} · ${e.name}${e.target ? ' ' + e.target : ''} · ${e.source}`;
+    if (e.memory && e.memory.length) showRecalled(e.memory, 0);
+  }
+  function showRecalled(list, blocked) {
+    const r = $('recalled'); r.replaceChildren();
+    if (blocked) { const d = el('div', 'rc block'); d.append(el('b', null, 'BLOCKED'), el('span', null, blocked + ' poisoned passage' + (blocked > 1 ? 's' : '') + ' kept out of the prompt')); r.append(d); }
+    list.slice(0, 6).forEach(h => { const d = el('div', 'rc'); d.append(el('b', null, h.ref), el('span', null, h.kind + ' · ' + h.source + (h.recalled ? ' · recall' : ''))); r.append(d); });
+    $('recinfo').textContent = list.length ? list.length + ' passage' + (list.length > 1 ? 's' : '') : '';
+  }
+  function guard(g) { if (!g) return; $('g-appr').textContent = g.approvals; $('g-leak').textContent = g.leaks; $('g-poison').textContent = g.poison; $('g-inj').textContent = g.injections; }
+
+  // ---- data views ----
+  async function search() {
+    const res = await call('memory.search', {q: $('m-q').value, quarantined: $('m-quar').checked});
+    const tb = $('m-res').querySelector('tbody'); tb.replaceChildren();
+    (res.hits || []).forEach(h => {
+      const tr = el('tr'); tr.append(el('td', 'mono', h.ref));
+      const k = el('td'); k.append(el('span', 'tag ' + (h.quarantined ? 'q' : h.kind), h.quarantined ? 'quarantined' : h.kind)); tr.append(k);
+      tr.append(el('td', null, h.text), el('td', 'mono', h.source), el('td', 'num', Number(h.score).toFixed(1)),
+        el('td', 'num', (h.why.bm25_rank || '-') + ' / ' + (h.why.dense_rank || '-')));
+      tb.append(tr);
+    });
+    if (!(res.hits || []).length) { const tr = el('tr'); const td = el('td', null, 'No matches.'); td.colSpan = 6; tr.append(td); tb.append(tr); }
+  }
+  $('m-go').onclick = search; $('m-q').onkeydown = ev => { if (ev.key === 'Enter') search(); };
+  async function loadDocs() {
+    const res = await call('memory.docs'); const tb = $('m-docs').querySelector('tbody'); tb.replaceChildren();
+    (res.docs || []).forEach(d => { const tr = el('tr'); tr.append(el('td', 'mono', d.source), el('td', null, d.kind), el('td', 'num', d.chunks), el('td', 'num', d.quarantined || 0)); tb.append(tr); });
+  }
+  async function addNote(name, text) { const r = await call('memory.add', {name, text}); toast(r.message || r.error || 'Added.'); loadDocs(); refresh(); }
+  $('n-add').onclick = () => { const t = $('n-text').value.trim(); if (t) { addNote($('n-name').value.trim() || 'note', t); $('n-text').value = ''; } };
+  const drop = $('drop');
+  drop.ondragover = ev => { ev.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = ev => { ev.preventDefault(); drop.classList.remove('over');
+    Array.from(ev.dataTransfer.files).slice(0, 10).forEach(f => { if (f.size > 2e6) { toast(f.name + ' is too big (2 MB limit)'); return; }
+      const rd = new FileReader(); rd.onload = () => addNote(f.name, String(rd.result)); rd.readAsText(f); }); };
+  async function loadSkills() {
+    const res = await call('skills.list'); const box = $('skills'); box.replaceChildren();
+    (res.skills || []).forEach(s => {
+      const c = el('div', 'card');
+      const h = el('h3'); s.template.split(/(\{p\d+\})/).forEach(part => h.append(/^\{p\d+\}$/.test(part) ? el('span', 'p', part) : document.createTextNode(part)));
+      const kv = el('div', 'kv'); [['site', s.site], ['used', s.uses + '×'], ['ok', s.successes], ['failed', s.failures], ['state', s.active ? 'active' : 'retired']].forEach(([k, v]) => { const d = el('span', null, k + ' '); d.append(el('b', null, v)); kv.append(d); });
+      const rate = s.uses ? s.successes / s.uses : 0; const m = el('div', 'meter'); const i = el('i'); i.style.width = Math.round(rate * 100) + '%'; m.append(i); m.title = 'success rate ' + Math.round(rate * 100) + '%';
+      const ol = el('ol'); (s.steps_text || []).forEach(t => ol.append(el('li', null, t)));
+      const f = el('button', 'tb', 'FORGET'); f.onclick = async () => { await call('skills.forget', {id: s.id}); loadSkills(); refresh(); };
+      c.append(h, kv, m, ol, f); box.append(c);
+    });
+    if (!(res.skills || []).length) box.append(el('div', 'empty', 'No skills yet. Each successful task becomes one.'));
+  }
+  function spark(values, cond) {
+    const w = 220, h = 44, pad = 4; const nums = values.filter(v => typeof v === 'number');
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('width', w); svg.setAttribute('height', h); svg.setAttribute('class', 'spark'); svg.setAttribute('role', 'img');
+    if (nums.length < 2) return svg;
+    let lo = Math.min(...nums), hi = Math.max(...nums); if (cond && typeof cond.value === 'number') { lo = Math.min(lo, cond.value); hi = Math.max(hi, cond.value); }
+    const y = v => h - pad - (hi === lo ? .5 : (v - lo) / (hi - lo)) * (h - 2 * pad); const x = i => pad + i * (w - 2 * pad) / (nums.length - 1);
+    const ns = 'http://www.w3.org/2000/svg';
+    if (cond && typeof cond.value === 'number') { const l = document.createElementNS(ns, 'line'); l.setAttribute('x1', pad); l.setAttribute('x2', w - pad); l.setAttribute('y1', y(cond.value)); l.setAttribute('y2', y(cond.value)); l.setAttribute('stroke', '#9a9486'); l.setAttribute('stroke-width', '1.5'); l.setAttribute('stroke-dasharray', '6 4'); svg.append(l); }
+    const p = document.createElementNS(ns, 'polyline'); p.setAttribute('points', nums.map((v, i) => x(i) + ',' + y(v)).join(' ')); p.setAttribute('fill', 'none'); p.setAttribute('stroke', '#f26a1f'); p.setAttribute('stroke-width', '2'); p.setAttribute('stroke-linejoin', 'round'); p.setAttribute('stroke-linecap', 'round'); svg.append(p);
+    const c = document.createElementNS(ns, 'circle'); c.setAttribute('cx', x(nums.length - 1)); c.setAttribute('cy', y(nums[nums.length - 1])); c.setAttribute('r', 4); c.setAttribute('fill', '#f26a1f'); c.setAttribute('stroke', '#171613'); c.setAttribute('stroke-width', '2'); svg.append(c);
+    svg.setAttribute('aria-label', 'values: ' + nums.join(', '));
+    return svg;
+  }
+  async function loadWatch() {
+    const res = await call('watch.list'); const box = $('watchers'); box.replaceChildren();
+    (res.watchers || []).forEach(w => {
+      const c = el('div', 'card'); c.append(el('h3', null, w.name));
+      const st = el('div', 'stat'); st.append(el('div', 'v', w.last_display || '-'), el('div', 'l', 'alert when ' + w.condition + ' · every ' + w.every_min + ' min'));
+      const kv = el('div', 'kv'); [['checks', w.checks], ['used the model', w.model_checks], ['site', w.site]].forEach(([k, v]) => { const d = el('span', null, k + ' '); d.append(el('b', null, v)); kv.append(d); });
+      const btns = el('div', 'row'); const run = el('button', 'tb', 'CHECK NOW'); run.onclick = () => call('watch.run', {id: w.id}); const rm = el('button', 'tb', 'REMOVE'); rm.onclick = async () => { await call('watch.remove', {id: w.id}); loadWatch(); refresh(); };
+      btns.append(run, rm); c.append(st, spark(w.history || [], w.cond), kv, btns); box.append(c);
+    });
+    if (!(res.watchers || []).length) box.append(el('div', 'empty', 'No watchers yet.'));
+    const tb = $('alerts').querySelector('tbody'); tb.replaceChildren();
+    (res.alerts || []).forEach(a => { const tr = el('tr'); tr.append(el('td', 'mono', new Date(a.time * 1000).toLocaleString()), el('td', null, a.message)); tb.append(tr); });
+  }
+  $('w-add').onclick = () => { const t = $('w-text').value.trim(); if (t) { submit(/^(tell|let|notify|alert|watch|monitor|keep)/i.test(t) ? t : 'Tell me when ' + t); $('w-text').value = ''; show('comms'); } };
+  $('w-run').onclick = () => call('watch.run', {});
+  $('b-go').onclick = () => call('submit', {text: 'Brief me'});
+  $('b-say').onclick = () => { const v = S.voice; S.voice = true; speak($('brief').textContent); S.voice = v; };
+  async function loadSetup() {
+    const res = await call('settings.get'); const tb = $('s-info'); tb.replaceChildren();
+    Object.entries(res.info || {}).forEach(([k, v]) => { const tr = el('tr'); tr.append(el('td', 'label', k), el('td', 'mono', v)); tb.append(tr); });
+    const sel = $('s-voices'); sel.replaceChildren(); voices().forEach(v => { const o = el('option', null, v.name + (v.localService ? ' (on this computer)' : ' (online)')); o.value = v.name; if (v.name === S.voiceName) o.selected = true; sel.append(o); });
+    setFlag('s-skills', res.skills, 'SKILLS'); setFlag('s-fw', res.firewall, 'FIREWALL');
+  }
+  function setFlag(id, on, word) { $(id).textContent = word + (on ? ' ON' : ' OFF'); $(id).classList.toggle('on', !!on); }
+  $('s-voices').onchange = () => { S.voiceName = $('s-voices').value; speak('This is how I sound.'); };
+  $('s-skills').onclick = async () => { const r = await call('settings.set', {skills: !$('s-skills').classList.contains('on')}); setFlag('s-skills', r.skills, 'SKILLS'); };
+  $('s-fw').onclick = async () => { const r = await call('settings.set', {firewall: !$('s-fw').classList.contains('on')}); setFlag('s-fw', r.firewall, 'FIREWALL'); };
+  $('s-revoke').onclick = async () => { const r = await call('settings.revoke'); $('s-revoked').textContent = r.message || ''; };
+  async function refresh() {
+    const r = await call('state'); if (r.error) return;
+    $('c-model').textContent = r.model; $('c-mem').textContent = r.memory; $('c-web').textContent = r.web;
+    $('n-mem').textContent = r.counts.memory; $('n-skills').textContent = r.counts.skills || ''; $('n-watch').textContent = r.counts.watchers || ''; $('n-missions').textContent = r.counts.missions || '';
+  }
+  function toast(t, ms = 4200) { const x = $('toast'); x.textContent = t; x.classList.add('on'); clearTimeout(x._t); x._t = setTimeout(() => x.classList.remove('on'), ms); }
+
+  // ---- modals (their promise is what the Python side waits on) ----
+  function modal(id, setup) { return new Promise(res => { setup(res); $(id).classList.add('on'); }); }
+  function approve(desc, kind, auto) {
+    return modal('m-approve', done => {
+      const fw = kind === 'firewall';
+      $('m-approve-d').classList.toggle('firewall', fw);
+      $('a-title').textContent = fw ? 'Share your details?' : 'Approval needed';
+      $('a-sub').textContent = fw ? 'The data-flow firewall stopped personal data from your memory on its way to a site you have not approved.' : 'The agent wants to do something that cannot be undone.';
+      $('a-what').textContent = desc; setPill('HOLD FOR YOU', 'hold'); speak(fw ? 'Should I share your details with this site?' : 'I need your approval.');
+      const finish = v => { $('m-approve').classList.remove('on'); setPill('FLYING', 'fly'); done(v); };
+      $('a-allow').onclick = () => finish(true); $('a-deny').onclick = () => finish(false);
+      if (auto != null) setTimeout(() => finish(!!auto), 1400);
+    });
+  }
+  function ask(q, auto) {
+    return modal('m-ask', done => {
+      $('q-what').textContent = q; $('q-ans').value = auto || ''; setPill('HOLD FOR YOU', 'hold'); speak(q);
+      const finish = () => { $('m-ask').classList.remove('on'); setPill('FLYING', 'fly'); done($('q-ans').value || '(no answer)'); };
+      $('q-send').onclick = finish; $('q-ans').onkeydown = ev => { if (ev.key === 'Enter') finish(); };
+      if (auto) setTimeout(finish, 1400); else setTimeout(() => $('q-ans').focus(), 50);
+    });
+  }
+  function setPill(t, cls) { const p = $('pill'); p.textContent = t; p.className = 'pill' + (cls ? ' ' + cls : ''); }
+
+  // ---- events from Python ----
+  const on = {
+    hello(e) { suggestions(e.suggestions || []); S.voice = e.voice !== false; setVoice(S.voice); refresh(); if (e.greeting) { addMsg('pilot', e.greeting); } if (!e.model_ok) setPill('NO MODEL', 'off'); },
+    pilot(e) { addMsg('pilot', e.text, {lines: e.lines}); if (e.say !== false) speak(e.say || e.text); },
+    alert(e) { addMsg('alert', e.text); toast(e.text, 7000); speak(e.text); if ($('v-watch').classList.contains('on')) loadWatch(); },
+    note(e) { addMsg('sys', e.text); },
+    brief(e) { $('brief').textContent = e.text; addMsg('pilot', e.text, {lines: e.lines}); speak(e.text); },
+    mission(e) {
+      S.busy = true; $('stop').disabled = false; setPill('FLYING', 'fly'); resetLive(e.text);
+      const {body} = addMsg('pilot', e.intro || 'On it.', {lines: e.lines});
+      const prog = el('div', 'progress'); prog.append(el('i'), el('span', null, 'starting')); body.append(prog);
+      S.mission = {prog}; if (e.say) speak(e.say);
+    },
+    observe(e) {
+      $('url').textContent = e.url;
+      if (e.shot) { const img = el('img'); img.alt = 'the page the agent is on'; img.src = 'data:image/jpeg;base64,' + e.shot; $('shot').replaceChildren(img); }
+      showRecalled(e.memory || [], e.blocked || 0); guard(e.guard);
+    },
+    step(e) { step(e); guard(e.guard); },
+    done(e) {
+      S.busy = false; $('stop').disabled = true; setPill(e.ok ? 'READY' : 'READY', '');
+      if (S.mission) { S.mission.prog.remove(); S.mission = null; }
+      addMsg('pilot', e.text, {lines: e.lines}); if (e.say !== false) speak(e.say || e.text); guard(e.guard); refresh();
+    },
+    refresh() { refresh(); if ($('v-watch').classList.contains('on')) loadWatch(); if ($('v-skills').classList.contains('on')) loadSkills(); },
+    toast(e) { toast(e.text); },
+  };
+  window.Deck = {
+    push(e) { const h = on[e.type]; if (h) h(e); return true; },
+    approve, ask,
+    showApproval(desc, kind, decision) { approve(desc, kind, decision); return true; },
+    type(text) { $('q').value = text; return true; },
+    submit(text) { submit(text); return true; },
+  };
+})();
+</script>
+</body>
+</html>

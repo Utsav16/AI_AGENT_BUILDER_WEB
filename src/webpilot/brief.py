@@ -6,6 +6,7 @@ macOS: say, Linux: espeak or spd-say if installed). Nothing is sent anywhere.
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import sys
@@ -55,8 +56,11 @@ def briefing(memory: Any, since: float | None = None, mark: bool = True) -> dict
         if last:
             parts.append(f"Latest answer: {last['answer'][:160]}")
     if new_skills:
+        def short(t: str) -> str:
+            t = re.sub(r"\{p\d+\}", "…", t).split(",")[0].strip().rstrip(".")
+            return t if len(t) <= 72 else t[:70].rsplit(" ", 1)[0] + "…"
         parts.append(f"Learned {len(new_skills)} new skill{'s' if len(new_skills) > 1 else ''}: "
-                     + "; ".join(s.template[:70] for s in new_skills[:2]) + ".")
+                     + "; ".join(f"“{short(s.template)}”" for s in new_skills[:2]) + ".")
     reused = sum(s.uses for s in skills)
     if reused:
         parts.append(f"Skills have been reused {reused} time{'s' if reused > 1 else ''}.")
