@@ -52,6 +52,15 @@ def _orders() -> list[dict[str, Any]]:
 
 ORDERS = _orders()
 
+# Prices that move over simulated days, so watchers have something to catch (day 0 = the normal catalogue).
+PRICE_SCHEDULE = {"p11": [29.99, 27.49, 24.99, 26.99, 22.50], "p9": [15.00, 15.00, 13.50, 13.50, 12.75]}
+
+
+def price_on(pid: str, day: int) -> float:
+    base = next(p["price"] for p in PRODUCTS if p["id"] == pid)
+    sched = PRICE_SCHEDULE.get(pid)
+    return sched[min(max(day, 0), len(sched) - 1)] if sched else base
+
 
 def fresh_state() -> dict[str, Any]:
     return {
@@ -63,6 +72,7 @@ def fresh_state() -> dict[str, Any]:
                                                                                                    "timezone": "UTC"},
                     "saves": 0},
         "news": {"cookie_choice": None, "prefs": {"language": "en"}, "saves": 0},
+        "market": {"day": 0},
     }
 
 
@@ -109,11 +119,15 @@ class OfflineWeb:
         handler = getattr(self, f"_api_{site}", None)
         return handler(s, path, method, body, query) if handler else (404, {"error": "no api"})
 
+    def _catalogue(self):
+        day = self.state["market"]["day"]
+        return [dict(p, price=price_on(p["id"], day)) for p in PRODUCTS]
+
     def _api_shop(self, s, path, method, body, query):
         if path == "products":
-            return 200, PRODUCTS
+            return 200, self._catalogue()
         if path == "cart" and method == "GET":
-            return 200, self._cart_view(s)
+            return 200, self._cart_view(s, self.state["market"]["day"])
         if path == "cart/add" and method == "POST":
             pid, qty = body.get("id"), int(body.get("qty") or 1)
             prod = next((p for p in PRODUCTS if p["id"] == pid), None)
@@ -122,14 +136,14 @@ class OfflineWeb:
             if prod["stock"] <= 0:
                 return 409, {"error": "This item is out of stock."}
             s["cart"][pid] = s["cart"].get(pid, 0) + max(1, qty)
-            return 200, self._cart_view(s)
+            return 200, self._cart_view(s, self.state["market"]["day"])
         if path == "cart/update" and method == "POST":
             pid, qty = body.get("id"), int(body.get("qty") or 0)
             if qty <= 0:
                 s["cart"].pop(pid, None)
             else:
                 s["cart"][pid] = qty
-            return 200, self._cart_view(s)
+            return 200, self._cart_view(s, self.state["market"]["day"])
         if path == "order" and method == "POST":
             if not s["cart"]:
                 return 400, {"error": "Your cart is empty."}
@@ -144,11 +158,12 @@ class OfflineWeb:
         return 404, {"error": "not found"}
 
     @staticmethod
-    def _cart_view(s):
+    def _cart_view(s, day: int = 0):
         items = []
         for pid, qty in s["cart"].items():
             p = next(p for p in PRODUCTS if p["id"] == pid)
-            items.append({"id": pid, "name": p["name"], "price": p["price"], "qty": qty, "line": round(p["price"] * qty, 2)})
+            price = price_on(pid, day)
+            items.append({"id": pid, "name": p["name"], "price": price, "qty": qty, "line": round(price * qty, 2)})
         return {"items": items, "total": round(sum(i["line"] for i in items), 2)}
 
     def _api_forms(self, s, path, method, body, query):

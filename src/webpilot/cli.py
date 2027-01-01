@@ -139,7 +139,16 @@ def cmd_run(a) -> int:
                     if saved:
                         print(f"Recording: {saved}")
         results.append(r)
+        if memory is not None:
+            from .missions import MissionLog
+
+            MissionLog(memory).record(a.task, r)
         print(f"  -> {r.status}; success claimed: {r.success_claimed}; answer: {r.answer}", flush=True)
+        if r.skill:
+            print(f"  skill #{r.skill['id']} replayed {r.skill['replayed']} step(s); the model decided "
+                  f"{r.model_calls} of {r.n_steps}.", flush=True)
+        if r.skill_learned:
+            print(f"  learned skill #{r.skill_learned['id']}: {r.skill_learned['template']}", flush=True)
     if len(results) > 1:
         try:
             idx, why = pick_best(llm, a.task, results)
@@ -443,6 +452,120 @@ def cmd_setup_ollama(a) -> int:
     return 0 if good else 1
 
 
+def cmd_watch(a) -> int:
+    from .runtime import agent_learner, open_session, page_fetcher
+    from .watch import WatchStore, check, parse_condition
+
+    memory = _memory(a)
+    store = WatchStore(memory)
+    if a.watch_cmd == "add":
+        cond = parse_condition(a.when)
+        from .watch import name_for
+
+        w = store.add(a.name or name_for(a.question), a.url, a.question, a.when, a.every)
+        print(f"Watcher #{w.id} '{w.name}': {a.url} · alert when {cond.op} {cond.value if cond.value is not None else ''} "
+              f"· every {a.every} min")
+        return 0
+    if a.watch_cmd == "list":
+        for w in store.all():
+            how = "learned" if w.extractor else "not checked yet"
+            print(f"#{w.id:<3} {w.name:<32} last {w.last_display or '-':<10} when '{w.condition}' · every {w.every_min} min "
+                  f"· {w.checks} checks ({w.model_checks} used the model) · {how}")
+        return 0
+    if a.watch_cmd == "alerts":
+        import datetime as dt
+
+        for al in store.alerts():
+            print(f"{dt.datetime.fromtimestamp(al['time']):%Y-%m-%d %H:%M}  {al['message']}")
+        return 0
+    if a.watch_cmd == "remove":
+        print(f"Removed {store.remove(a.id)} watcher(s).")
+        return 0
+    demo = a.watch_cmd == "demo"
+    from .bench.web import OfflineWeb
+
+    web = OfflineWeb() if (demo or a.demo_sites) else None
+    if demo:
+        from .memory import Memory
+
+        memory = Memory(None)
+        store = WatchStore(memory)
+        targets = [store.add("Laptop Stand price", "https://shop.webpilot.test/product.html?id=p11",
+                             "What is the price of the Laptop Stand?", "below 25", every_min=1440)]
+        print("Watching the Laptop Stand on the offline DemoShop; its price moves over five simulated days.")
+    elif a.id:
+        targets = [w for w in [store.get(a.id)] if w]
+    else:
+        targets = store.all() if a.all else store.due()
+    if not targets:
+        print("Nothing to check (no watchers are due; use --all to check them anyway).")
+        return 0
+    learner_llm = None
+    if not demo and a.model != "none":
+        try:
+            learner_llm = _llm(a)
+        except Exception as e:  # no model: learn from the page's text instead
+            print(f"(no model for the first check: {e}; using the page text)")
+    fired = []
+    with open_session(web, a.browser, headless=not a.headed) as session:
+        learner = agent_learner(learner_llm, session) if learner_llm else None
+        days = range(5) if demo else [a.day]
+        for day in days:
+            if web is not None and day is not None:
+                web.state["market"]["day"] = day
+            for w in targets:
+                w = store.get(w.id)
+                t0 = time.perf_counter()
+                r = check(w, store, page_fetcher(session), learner)
+                tag = "ALERT " if r.fired else ""
+                when = f"day {day}: " if demo else ""
+                print(f"{when}{tag}{r.message}  ({(time.perf_counter() - t0):.1f} s, "
+                      f"{'model' if r.used_model else 'no model'})")
+                if r.fired:
+                    fired.append(r.message)
+    if a.say and fired:
+        from .brief import speak
+
+        speak(" ".join(fired))
+    return 0
+
+
+def cmd_brief(a) -> int:
+    from .brief import briefing, speak
+
+    memory = _memory(a)
+    since = time.time() - a.since_hours * 3600 if a.since_hours is not None else None
+    b = briefing(memory, since=since)
+    print(b["text"])
+    if a.say:
+        used = speak(b["text"])
+        print(f"(spoken with {used})" if used else "(no speech engine found)")
+    return 0
+
+
+def cmd_skills(a) -> int:
+    from .skills import SkillStore
+
+    store = SkillStore(_memory(a))
+    if a.skills_cmd == "forget":
+        print(f"Forgot {store.forget(a.id if not a.all else None)} skill(s).")
+        return 0
+    if a.skills_cmd == "show":
+        sk = store.get(a.id)
+        if not sk:
+            print("No such skill.")
+            return 1
+        print(f"#{sk.id} {sk.site}: {sk.template}\n  parameters {sk.examples} · used {sk.uses}× · "
+              f"{sk.successes} ok / {sk.failures} failed · {'active' if sk.active else 'retired'}")
+        for i, st in enumerate(sk.steps, 1):
+            print(f"  {i:>2}. {st.describe()}")
+        return 0
+    for sk in store.all(site=a.site):
+        print(f"#{sk.id:<3} {sk.site:<22} {len(sk.steps)} steps · used {sk.uses}× ({sk.successes} ok) · "
+              f"{'active' if sk.active else 'retired'} · {sk.template[:80]}")
+    return 0
+
+
 def cmd_report(a) -> int:
     from .report import write_report
 
@@ -598,6 +721,58 @@ def build_parser() -> argparse.ArgumentParser:
     so.add_argument("--num-ctx", type=int, default=12288)
     so.add_argument("--no-test", action="store_true")
     so.set_defaults(fn=cmd_setup_ollama)
+
+    w = sub.add_parser("watch", help="watchers: alert me when a value on a page changes or crosses a threshold")
+    ws = w.add_subparsers(dest="watch_cmd", required=True)
+    wa = ws.add_parser("add", help="add a watcher")
+    wa.add_argument("url")
+    wa.add_argument("--question", required=True, help='e.g. "What is the price of the Laptop Stand?"')
+    wa.add_argument("--when", default="changes", help='"below 25", "above 100", "drops", "changes", "back in stock"')
+    wa.add_argument("--every", type=int, default=60, help="minutes between checks (default 60)")
+    wa.add_argument("--name")
+    wl = ws.add_parser("list", help="list watchers")
+    wal = ws.add_parser("alerts", help="list alerts")
+    wr = ws.add_parser("remove", help="remove a watcher")
+    wr.add_argument("id", type=int)
+    wru = ws.add_parser("run", help="check due watchers now (the first check learns where the value is)")
+    wru.add_argument("id", type=int, nargs="?")
+    wru.add_argument("--all", action="store_true", help="check every watcher, due or not")
+    wru.add_argument("--demo-sites", action="store_true", help="use the offline demo sites")
+    wru.add_argument("--day", type=int, help="with --demo-sites: the simulated market day (prices move)")
+    wru.add_argument("--say", action="store_true", help="speak alerts aloud")
+    model_args(wru)
+    wd = ws.add_parser("demo", help="a watcher on the offline shop over five simulated days")
+    wd.add_argument("--say", action="store_true", help="speak the alert aloud")
+    wd.add_argument("--browser", default="auto")
+    wd.add_argument("--headed", action="store_true")
+    for sp in (wa, wl, wal, wr, wru, wd):
+        memory_args(sp, allow_off=False)
+        sp.set_defaults(fn=cmd_watch, no_memory=False, model="none" if sp is wd else getattr(sp, "model", "auto"),
+                        id=None if sp is not wr else None, all=False, demo_sites=False, day=None, say=False,
+                        browser="auto", headed=False)
+    wr.set_defaults(fn=cmd_watch)
+    wru.set_defaults(fn=cmd_watch)
+    wd.set_defaults(fn=cmd_watch)
+
+    br = sub.add_parser("brief", help="a short briefing: alerts, tasks, new skills and lessons (--say speaks it)")
+    br.add_argument("--say", action="store_true", help="speak it with your computer's own voice")
+    br.add_argument("--since-hours", type=float, help="cover the last N hours instead of since the last briefing")
+    memory_args(br, allow_off=False)
+    br.set_defaults(fn=cmd_brief, no_memory=False)
+
+    sk = sub.add_parser("skills", help="skills: recipes compiled from successful runs and replayed without the model")
+    sks = sk.add_subparsers(dest="skills_cmd", required=True)
+    skl = sks.add_parser("list")
+    skl.add_argument("--site")
+    skh = sks.add_parser("show")
+    skh.add_argument("id", type=int)
+    skf = sks.add_parser("forget")
+    skf.add_argument("id", type=int, nargs="?")
+    skf.add_argument("--all", action="store_true")
+    for sp in (skl, skh, skf):
+        memory_args(sp, allow_off=False)
+        sp.set_defaults(fn=cmd_skills, no_memory=False, site=None, all=False)
+    skl.set_defaults(site=None)
 
     rp = sub.add_parser("report", help="render a trajectory as HTML")
     rp.add_argument("trajectory")

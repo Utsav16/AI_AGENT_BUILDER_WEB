@@ -80,8 +80,10 @@ Router = Callable[[Any], bool]  # receives a Playwright Route; returns True if i
 class BrowserSession:
     def __init__(self, browser: str = "auto", headless: bool = True, viewport: tuple[int, int] = (1280, 900),
                  policy: NetworkPolicy | None = None, router: Router | None = None,
-                 dialog_handler: Callable[[str, str], bool] | None = None, max_snapshot_chars: int = 12000):
+                 dialog_handler: Callable[[str, str], bool] | None = None, max_snapshot_chars: int = 12000,
+                 playwright: Any = None):
         self.browser_choice = browser
+        self._shared_pw = playwright  # reuse a running Playwright (the Deck runs its window and the agent on one)
         self.headless = headless
         self.viewport = viewport
         self.policy = policy or NetworkPolicy()
@@ -108,7 +110,7 @@ class BrowserSession:
     def start(self) -> "BrowserSession":
         from playwright.sync_api import sync_playwright
 
-        self._pw = sync_playwright().start()
+        self._pw = self._shared_pw or sync_playwright().start()
         self._browser = self._launch()
         self.context = self._browser.new_context(viewport={"width": self.viewport[0], "height": self.viewport[1]},
                                                  locale="en-US")
@@ -137,7 +139,7 @@ class BrowserSession:
 
     def close(self) -> None:
         for closer in (lambda: self.context and self.context.close(), lambda: self._browser and self._browser.close(),
-                       lambda: self._pw and self._pw.stop()):
+                       lambda: self._pw and not self._shared_pw and self._pw.stop()):
             try:
                 closer()
             except Exception:
