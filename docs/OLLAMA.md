@@ -45,7 +45,7 @@ The adapter (`llm/ollama.py`, standard library only) calls `/api/chat` and `/api
 | Prompt processing, cold | 29–34 tokens/s |
 | Prompt processing, cached prefix | effectively instant (4,044 of 4,045 tokens reused) |
 | Generation | 3–8 tokens/s; slower as the context grows |
-| One agent step on the demo sites | 35–50 s; the first step of a run takes about 100–140 s |
+| One agent step on the demo sites | 30–50 s; the first step of a run takes about 100–140 s |
 | Embedding a query (qwen3-embedding:0.6b) | 0.05–0.13 s |
 
 Prompt processing is the bottleneck, so the prompt is built for llama.cpp's prefix cache:
@@ -62,7 +62,7 @@ Prompt processing is the bottleneck, so the prompt is built for llama.cpp's pref
 
 **What changes every step goes last:** the last result, notices and the page.
 
-In the benchmark runs, 75–90% of each step's prompt tokens came from the cache. Mission Control shows the hit rate live.
+In the benchmark runs, 84–93% of each step's prompt tokens came from the cache on the longer tasks (75% on a short one). Mission Control shows the hit rate live.
 
 ## When memory is tight
 

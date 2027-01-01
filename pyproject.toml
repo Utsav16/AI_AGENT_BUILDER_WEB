@@ -13,6 +13,10 @@ authors = [{ name = "Utsav Gohat" }]
 keywords = ["llm", "agent", "browser", "playwright", "accessibility-tree", "rag", "ollama", "qwen3", "memory", "prompt-injection", "benchmark"]
 dependencies = ["playwright>=1.45"]
 
+[project.urls]
+Homepage = "https://utsav16.github.io/AI_AGENT_BUILDER_WEB/"
+Repository = "https://github.com/Utsav16/AI_AGENT_BUILDER_WEB"
+
 [project.optional-dependencies]
 anthropic = ["anthropic>=2.23,<3"]
 demo = ["pillow>=10"]

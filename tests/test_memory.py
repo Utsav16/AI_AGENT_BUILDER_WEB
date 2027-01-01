@@ -155,3 +155,8 @@ def test_ingest_path_reads_markdown_html_and_skips_others(tmp_path):
     assert m.search("invoices billing")[0].source == "b.html"
     with pytest.raises(ValueError):
         m.add("nonsense", "x")
+
+
+def test_refs_in_the_answer_are_not_numbers():
+    passage = "Full name: Asha Rao. CloudNote: choose the Pro plan, billed yearly."
+    assert support("Created the account on the Pro plan, billed yearly, as in memory [m4].", passage) >= 0.3

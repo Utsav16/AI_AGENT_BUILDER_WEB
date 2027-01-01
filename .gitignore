@@ -11,3 +11,5 @@ runs/
 .webpilot/
 *.db
 *.db-journal
+site/replay.html
+site/media/

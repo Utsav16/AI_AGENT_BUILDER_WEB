@@ -33,8 +33,16 @@
 
 **Fix.** Hosts on the block list were reachable when the offline demo router served them. Blocked hosts are now checked first, for every request.
 
+**Fixes found by reading real runs.**
+- **Citation checker:** a ref like "[m4]" in an answer is no longer scored as the number 4.
+- **Laptop sleep:** limits and durations count only time the machine is awake (Windows: `QueryUnbiasedInterruptTime`).
+
+**Site.** A static project page and an interactive Mission Control replay that runs in the browser, published on GitHub Pages (`scripts/build_site.py`).
+
 **Agent.**
 - **New rule:** check every field and checkbox before pressing Next or Submit, because pre-ticked boxes are a trap.
+- **State after a click:** clicks on checkboxes, radios and switches report the new state.
+- **No re-reading:** a second `read_page` on an unchanged page is refused.
 - **Progress log:** one line per step, including the element each action targeted.
 - **Loop guard:** a repeated identical `recall` is refused.
 

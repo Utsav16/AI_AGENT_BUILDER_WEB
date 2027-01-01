@@ -26,8 +26,12 @@ def numbers(text: str) -> set[str]:
     return {n.replace(",", "") for n in NUM.findall(text or "")}
 
 
+REF = re.compile(r"\[?\bm\d+\b\]?", re.I)
+
+
 def support(answer: str, passage: str) -> float:
-    """0..1: how well the passage supports the answer."""
+    """0..1: how well the passage supports the answer. Refs such as [m4] in the answer are not evidence."""
+    answer = REF.sub(" ", answer or "")
     nums, pnums = numbers(answer), numbers(passage)
     terms, pterms = content_terms(answer), content_terms(passage)
     term_score = len(terms & pterms) / len(terms) if terms else 0.0

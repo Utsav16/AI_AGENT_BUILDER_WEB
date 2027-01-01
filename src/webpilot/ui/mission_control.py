@@ -30,8 +30,11 @@ def _hit_view(h: Any, recalled: bool = False) -> dict[str, Any]:
 class MissionControl:
     def __init__(self, session: Any, *, interactive: bool = True, auto_approve: bool | None = None,
                  auto_answer: Callable[[str], str] | None = None, record: str | None = None,
-                 frames_dir: str | None = None, size: tuple[int, int] = (1440, 900), gif_width: int = 1100):
+                 frames_dir: str | None = None, size: tuple[int, int] = (1440, 900), gif_width: int = 1100,
+                 events_path: str | None = None):
         self.session = session
+        self.events_path = events_path  # save every event, so the run can be replayed in any browser
+        self.events: list[dict[str, Any]] = []
         self.interactive = interactive
         self.auto_approve = auto_approve
         self.auto_answer = auto_answer
@@ -58,6 +61,8 @@ class MissionControl:
 
     def close(self) -> str | None:
         out = self.save_gif() if self.record else None
+        if self.events_path:
+            self.save_events()
         try:
             if self.context:
                 self.context.close()
@@ -75,7 +80,33 @@ class MissionControl:
         if self.page is None:
             return
         self.page.evaluate("e => window.MC.push(e)", event)
+        if self.events_path is not None:
+            self.events.append(dict(event))
         self._capture(hold_ms)
+
+    def save_events(self, path: str | None = None, shot_width: int = 720) -> str:
+        """Write the run's events as JSON for `replay.html`. Screenshots are shrunk when Pillow is available."""
+        path = path or self.events_path
+        events = [dict(e) for e in self.events]
+        try:
+            import base64
+
+            from PIL import Image
+
+            for e in events:
+                if e.get("shot"):
+                    im = Image.open(io.BytesIO(base64.b64decode(e["shot"]))).convert("RGB")
+                    if im.width > shot_width:
+                        im = im.resize((shot_width, round(im.height * shot_width / im.width)), Image.LANCZOS)
+                    buf = io.BytesIO()
+                    im.save(buf, "JPEG", quality=62, optimize=True)
+                    e["shot"] = base64.b64encode(buf.getvalue()).decode("ascii")
+        except ImportError:
+            pass
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(events, f, ensure_ascii=False)
+        return path
 
     def _capture(self, hold_ms: int) -> None:
         if not (self.record or self.frames_dir) or self.page is None:
@@ -162,6 +193,8 @@ class MissionControl:
 
     def display_approval(self, description: str, decision: bool) -> bool:
         """Show an approval that someone else answered (the benchmark's simulated user), then return it."""
+        if self.events_path is not None:
+            self.events.append({"type": "approval", "desc": description, "decision": bool(decision)})
         if self.page is not None:
             self.page.evaluate("([d, v]) => window.MC.showApproval(d, v)", [description, bool(decision)])
             self._capture(1600)
@@ -169,6 +202,8 @@ class MissionControl:
         return decision
 
     def display_question(self, question: str, answer: str) -> str:
+        if self.events_path is not None:
+            self.events.append({"type": "question", "question": question, "answer": answer})
         if self.page is not None:
             self.page.evaluate("([q, a]) => { window.MC.ask(q, a); return true; }", [question, answer])
             self._capture(1600)
