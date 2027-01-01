@@ -104,7 +104,9 @@ def main() -> int:
             runs.append({"id": task_id, "title": title, "events": events})
             print(f"recorded {task_id}: {len(events)} events")
     data = json.dumps(runs, ensure_ascii=False).replace("</", "<\\/")  # safe inside a <script> element
-    page = HTML.replace("<title>WebPilot Mission Control</title>", "<title>WebPilot · Mission Control replay</title>")
+    icon = ('<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E'
+            '%3Ccircle cx=%2716%27 cy=%2716%27 r=%2711%27 fill=%27%236aa8ff%27/%3E%3C/svg%3E">')
+    page = HTML.replace("<title>WebPilot Mission Control</title>", "<title>WebPilot · Mission Control replay</title>" + icon)
     page = page.replace("</body>", PLAYER.replace("__RUNS__", data) + "\n</body>")
     (site / "replay.html").write_text(page, encoding="utf-8")
     for f in (ROOT / "docs" / "media").glob("*"):
