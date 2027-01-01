@@ -36,23 +36,25 @@ jobs:
         run: webpilot demo --model oracle --embed hashing
 
   installer:
-    # the one-command install, exactly as a user runs it, on clean machines (no model: it must still come up)
+    # The one-command install, exactly as a user runs it, on clean machines with no model (it must still come up).
+    # Then the Deck in a real window, the way people open it: a scripted session must brief and compare prices.
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: One-command install (Linux)
-        if: runner.os == 'Linux'
+      - name: One-command install (Linux, macOS)
+        if: runner.os != 'Windows'
+        shell: bash
         env:
           WEBPILOT_DIR: ${{ runner.temp }}/WebPilot
           WEBPILOT_UP_ARGS: --check
         run: |
-          set -o pipefail
           sh get.sh 2>&1 | tee install.log || { echo "::error title=installer::$(tail -30 install.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; exit 1; }
           grep 'could not be installed' install.log | while read -r line; do echo "::warning title=installer::$line"; done || true
       - name: One-command install (Windows)
@@ -73,3 +75,29 @@ jobs:
           Get-Content install.log
           Select-String -Path install.log -Pattern 'could not be installed' | ForEach-Object { Annotate 'warning' 'installer' @($_.Line) }
           if ($code -ne 0) { Annotate 'error' "installer (exit $code)" (Get-Content install.log -Tail 30); exit 1 }
+      - name: The Deck opens in a window and answers (Linux, macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        timeout-minutes: 8
+        run: |
+          wp="$RUNNER_TEMP/WebPilot/.venv/bin/webpilot"
+          show=""
+          if [ "$RUNNER_OS" = "Linux" ]; then sudo apt-get install -y -qq xvfb > /dev/null; show="xvfb-run -a"; fi
+          $show "$wp" deck --model oracle --no-voice --memory deck-ci.db --events deck-events.json \
+            --script "Brief me;;Is the Laptop Stand cheaper on DemoShop or MarketPlace?" 2>&1 | tee deck.log \
+            || { echo "::error title=deck window::$(tail -30 deck.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; exit 1; }
+          python scripts/ci/check_deck_events.py deck-events.json
+      - name: The Deck opens in a window and answers (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $wp = Join-Path $env:RUNNER_TEMP "WebPilot\.venv\Scripts\webpilot.exe"
+          & $wp deck --model oracle --no-voice --memory deck-ci.db --events deck-events.json --script "Brief me;;Is the Laptop Stand cheaper on DemoShop or MarketPlace?" *> deck.log
+          $code = $LASTEXITCODE
+          Get-Content deck.log
+          if ($code -ne 0) {
+            $msg = ((Get-Content deck.log -Tail 30) -join "`n") -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A'
+            Write-Host "::error title=deck window (exit $code)::$msg"; exit 1
+          }
+          python scripts/ci/check_deck_events.py deck-events.json

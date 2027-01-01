@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1: the Deck opens in a window on every system
+
+- **Fix:** the Deck failed to open in a window, the normal way people use it, with the current Playwright. It passed a screen scale without a page size, which Playwright refuses. Every test and recording ran the Deck headless, which sets both, so none caught it. A test now runs both the window and the headless settings through a real browser.
+- **CI opens the Deck the way people do.** On clean Linux, Windows and macOS machines, CI installs with the one command, opens the Deck in a real window and checks that a scripted session briefs and compares prices. macOS was not tested in CI before.
+- **Clearer comparisons:** price comparisons name the shops ("MarketPlace is cheaper by $3.49") instead of showing web addresses, and show the currency.
+
 ## 0.3.0: the Deck, skills, the data-flow firewall, watchers
 
 **The Deck (`webpilot deck`).** A console you talk to, by typing or by voice.

@@ -9,7 +9,7 @@ hybrid RAG store (SQLite FTS5 + Qwen3-Embedding vectors) that quarantines inject
 from .types import RunResult, ToolCall, Usage
 
 __all__ = ["Agent", "AgentConfig", "Memory", "RunResult", "ToolCall", "Usage", "make_llm"]
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 
 def __getattr__(name):  # lazy imports keep `import webpilot` light

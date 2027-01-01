@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "webpilot"
-version = "0.3.0"
+version = "0.3.1"
 description = "A web operator you talk to: it remembers what it reads (hybrid RAG with a quarantine), compiles skills from its own runs, watches pages without a model, and blocks your data from leaking. Local Qwen3 via Ollama, or Claude."
 readme = "README.md"
 license = "MIT"

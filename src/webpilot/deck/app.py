@@ -34,6 +34,18 @@ SUGGESTIONS_DEMO = [
 ]
 
 
+def context_options(headless: bool, size: tuple[int, int]) -> dict[str, Any]:
+    """Browser-context options for the Deck window.
+
+    Headless (recordings, tests): a fixed viewport at scale 1, so frames look the same on every machine.
+    In a window: the page follows the window and the screen's own scale. Playwright refuses a scale factor
+    without a viewport.
+    """
+    if headless:
+        return {"viewport": {"width": size[0], "height": size[1]}, "device_scale_factor": 1}
+    return {"no_viewport": True}
+
+
 def _hit(h: Any) -> dict[str, Any]:
     return {"ref": h.ref, "kind": h.kind, "source": h.source, "score": h.score, "quarantined": h.quarantined,
             "why": h.why, "text": " ".join(h.text.split())[:240]}
@@ -99,8 +111,7 @@ class Deck:
         w, h = self.size
         self.ui_browser = launch_chromium(self.pw, self.browser, headless=self.headless,
                                           args=None if self.headless else [f"--window-size={w},{h + 80}"])
-        ctx = self.ui_browser.new_context(viewport={"width": w, "height": h} if self.headless else None,
-                                          no_viewport=not self.headless, device_scale_factor=1)
+        ctx = self.ui_browser.new_context(**context_options(self.headless, (w, h)))
         # Serve the Deck at a routed https address: no network and no port (the route answers it in-process),
         # but a secure context, which the browser requires before it offers the microphone and speech input.
         ctx.route(f"{DECK_ORIGIN}/**", lambda route: route.fulfill(status=200, content_type="text/html; charset=utf-8",
@@ -613,7 +624,7 @@ class Deck:
         subj, urls = intent.watch["subject"], intent.watch["urls"]
         self._push({"type": "mission", "text": text, "intro": f"Checking the {subj} on {len(urls)} sites.",
                     "say": "Comparing."}, hold_ms=1200)
-        res = compare(page_fetcher(self.session), subj, urls)
+        res = compare(page_fetcher(self.session), subj, urls, names={u: SITE_NAMES.get(u, site_of(u)) for u in urls})
         try:
             shot = self.session.screenshot_b64()
             self._push({"type": "observe", "url": self.session.page.url, "shot": shot, "memory": [], "blocked": 0,

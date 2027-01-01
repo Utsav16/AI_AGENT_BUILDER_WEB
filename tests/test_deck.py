@@ -99,6 +99,31 @@ def test_compare_reads_two_differently_built_shops_without_a_model(browser_ok):
     urls = ["https://shop.webpilot.test/index.html", "https://market.webpilot.test/index.html"]
     with open_session(OfflineWeb()) as s:
         r = compare(page_fetcher(s), "Laptop Stand", urls)
-        assert r["best"]["site"] == "market.webpilot.test" and "cheaper by 3.49" in r["text"]
+        assert r["best"]["site"] == "market.webpilot.test" and "market.webpilot.test is cheaper by $3.49" in r["text"]
+        named = compare(page_fetcher(s), "Laptop Stand", urls,
+                        names={urls[0]: "DemoShop", urls[1]: "MarketPlace"})
+        assert named["text"] == ("Laptop Stand: DemoShop $29.99, MarketPlace $26.50. "
+                                 "MarketPlace is cheaper by $3.49."), named["text"]
         bottle = compare(page_fetcher(s), "Steel Water Bottle", urls)
         assert bottle["best"]["site"] == "shop.webpilot.test" and "(out of stock)" in bottle["text"]
+
+
+def test_window_and_headless_context_options_are_accepted(browser_ok):
+    # The Deck opens in a window for people and headless for tests and recordings. Both option sets must be
+    # accepted by Playwright: the window's once carried a scale factor without a viewport, which Playwright refuses.
+    from playwright.sync_api import sync_playwright
+
+    from webpilot.browser.session import launch_chromium
+    from webpilot.deck.app import context_options
+
+    with sync_playwright() as p:
+        browser = launch_chromium(p, "auto", headless=True)
+        try:
+            for headless in (False, True):
+                ctx = browser.new_context(**context_options(headless, (1280, 800)))
+                page = ctx.new_page()
+                page.set_content("<p>ok</p>")
+                assert page.inner_text("p") == "ok"
+                ctx.close()
+        finally:
+            browser.close()

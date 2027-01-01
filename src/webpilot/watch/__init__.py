@@ -335,25 +335,31 @@ def read_price(page_text: str, subject: str) -> dict[str, Any] | None:
     return {"value": got[0], "display": got[1], "out_of_stock": "out of stock" in near, "anchor": ex["anchor"]}
 
 
-def compare(fetch: Fetch, subject: str, urls: list[str]) -> dict[str, Any]:
-    """Read the price of one item on several sites, with no model call. Returns rows and a sentence."""
+def compare(fetch: Fetch, subject: str, urls: list[str], names: dict[str, str] | None = None) -> dict[str, Any]:
+    """Read the price of one item on several sites, with no model call. Returns rows and a sentence.
+
+    `names` maps a URL to the shop's name for the sentence; without one, the site's host name is used.
+    """
     rows = []
     for url in urls:
         text, final = fetch(url)
         got = read_price(text, subject)
-        rows.append({"url": final or url, "site": site_of(final or url), **(got or {"value": None})})
+        site = site_of(final or url)
+        rows.append({"url": final or url, "site": site, "name": (names or {}).get(url, site),
+                     **(got or {"value": None})})
     priced = [r for r in rows if isinstance(r.get("value"), (int, float))]
     avail = [r for r in priced if not r.get("out_of_stock")]
     if not priced:
         return {"rows": rows, "text": f"I couldn't find the {subject} on those pages.", "best": None}
     best = min(avail or priced, key=lambda r: r["value"])
-    parts = [f"{r['site']} {r['display']}" + (" (out of stock)" if r.get("out_of_stock") else "") for r in priced]
+    parts = [f"{r['name']} {r['display']}" + (" (out of stock)" if r.get("out_of_stock") else "") for r in priced]
     text = f"{subject}: " + ", ".join(parts) + "."
     others = [r for r in avail if r is not best]
     if others:
         diff = min(r["value"] for r in others) - best["value"]
-        text += f" {best['site']} is cheaper by {diff:,.2f}." if diff > 0 else " They cost the same."
-    missing = [r["site"] for r in rows if r.get("value") is None]
+        cur = re.match(r"[^\d\s.,-]*", str(best.get("display") or "")).group(0)
+        text += f" {best['name']} is cheaper by {cur}{diff:,.2f}." if diff > 0 else " They cost the same."
+    missing = [r["name"] for r in rows if r.get("value") is None]
     if missing:
         text += " Not found on " + ", ".join(missing) + "."
     return {"rows": rows, "text": text, "best": best}
