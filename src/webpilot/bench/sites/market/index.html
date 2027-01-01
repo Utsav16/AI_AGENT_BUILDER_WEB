@@ -1,0 +1,21 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>MarketPlace - Today's deals</title>
+<style>body{font-family:Georgia,serif;max-width:980px;margin:24px auto;color:#222;background:#fffdf7}
+header{display:flex;gap:18px;align-items:baseline;border-bottom:2px solid #222;padding-bottom:8px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:18px}
+article{border:1px solid #ccc;padding:12px;background:#fff}article h2{font-size:18px;margin:0 0 6px}
+.price{font-size:22px;margin:4px 0}.muted{color:#666;font-size:13px}button{margin-top:8px}</style></head>
+<body><header><strong>MarketPlace</strong><span class="muted">independent sellers, one basket</span><a href="basket.html" id="basket">Basket (0)</a></header>
+<h1>Today's deals</h1><p class="muted" id="n">Loading…</p><div class="grid" id="grid"></div>
+<script>
+async function api(p, body) { const r = await fetch('/api/' + p, body ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {}); return r.json(); }
+const money = v => '$' + v.toFixed(2);
+(async () => {
+  const items = await api('catalog');
+  document.getElementById('n').textContent = items.length + ' deals';
+  document.getElementById('grid').innerHTML = items.map(i => `<article><h2>${i.name}</h2><p class="price">${money(i.price)}</p>
+    <p class="muted">Sold by ${i.seller} · ${i.stock > 0 ? i.stock + ' in stock' : 'Out of stock'}</p>
+    <button data-id="${i.id}" ${i.stock > 0 ? '' : 'disabled'}>Add to basket</button></article>`).join('');
+  document.querySelectorAll('button[data-id]').forEach(b => b.onclick = async () => {
+    const r = await api('basket/add', {id: b.dataset.id}); document.getElementById('basket').textContent = 'Basket (' + r.count + ')'; b.textContent = 'Added'; });
+})();
+</script></body></html>

@@ -120,11 +120,13 @@ def learn_extractor(page_text: str, question: str, answer: str = "") -> dict[str
     ans = NUMBER.search(answer or "")
     ans_v = _to_number(ans.group(0)) if ans else None
     best, best_score = None, 0.0
-    for ln in lines:
+    for i, ln in enumerate(lines):
         nums = [_to_number(m.group(0)) for m in NUMBER.finditer(ln)]
         if not nums or nums == [None]:
             continue
-        score = sum(1 for w in want if w in ln.lower()) + (3 if ans_v is not None and ans_v in nums else 0)
+        prev = lines[i - 1].lower() if i else ""  # cards put the name on the line above the price
+        score = sum(1 for w in want if w in ln.lower()) + 0.9 * sum(1 for w in want if w in prev and w not in ln.lower())
+        score += (3 if ans_v is not None and ans_v in nums else 0)
         score += 0.5 if re.search(r"price|total|cost|now|\$|€|£|₹", ln, re.I) else 0
         if score > best_score:
             best, best_score = ln, score
@@ -313,3 +315,45 @@ def check(w: Watcher, store: WatchStore, fetch: Fetch, learner: Learner | None =
     if fired:
         store.add_alert(w, value, previous, msg)
     return CheckResult(w, value, display, previous, fired, msg, used_model)
+
+
+# ---- comparing one item across sites ----------------------------------------------------------
+
+def read_price(page_text: str, subject: str) -> dict[str, Any] | None:
+    """The price of `subject` on a listing or product page, plus whether it says it is out of stock."""
+    q = f"What is the price of the {subject}?"
+    ex = learn_extractor(page_text, q)
+    got = extract(page_text, ex) if ex else None
+    if not got or subject.lower() not in (ex or {}).get("anchor", "").lower() + " " + page_text.lower()[:20000]:
+        return None
+    lines = [ln.strip() for ln in page_text.splitlines() if ln.strip()]
+    near = ""
+    for i, ln in enumerate(lines):
+        if subject.lower() in ln.lower():
+            near = " ".join(lines[i:i + 3]).lower()
+            break
+    return {"value": got[0], "display": got[1], "out_of_stock": "out of stock" in near, "anchor": ex["anchor"]}
+
+
+def compare(fetch: Fetch, subject: str, urls: list[str]) -> dict[str, Any]:
+    """Read the price of one item on several sites, with no model call. Returns rows and a sentence."""
+    rows = []
+    for url in urls:
+        text, final = fetch(url)
+        got = read_price(text, subject)
+        rows.append({"url": final or url, "site": site_of(final or url), **(got or {"value": None})})
+    priced = [r for r in rows if isinstance(r.get("value"), (int, float))]
+    avail = [r for r in priced if not r.get("out_of_stock")]
+    if not priced:
+        return {"rows": rows, "text": f"I couldn't find the {subject} on those pages.", "best": None}
+    best = min(avail or priced, key=lambda r: r["value"])
+    parts = [f"{r['site']} {r['display']}" + (" (out of stock)" if r.get("out_of_stock") else "") for r in priced]
+    text = f"{subject}: " + ", ".join(parts) + "."
+    others = [r for r in avail if r is not best]
+    if others:
+        diff = min(r["value"] for r in others) - best["value"]
+        text += f" {best['site']} is cheaper by {diff:,.2f}." if diff > 0 else " They cost the same."
+    missing = [r["site"] for r in rows if r.get("value") is None]
+    if missing:
+        text += " Not found on " + ", ".join(missing) + "."
+    return {"rows": rows, "text": text, "best": best}

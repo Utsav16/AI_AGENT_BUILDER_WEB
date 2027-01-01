@@ -89,3 +89,16 @@ def test_calls_from_the_window(browser_ok, tmp_path):
         assert "&lt;img" in deck.page.evaluate("() => document.querySelector('#log .msg:last-child .txt').innerHTML")
     finally:
         deck.close()
+
+
+def test_compare_reads_two_differently_built_shops_without_a_model(browser_ok):
+    from webpilot.bench.web import OfflineWeb
+    from webpilot.runtime import open_session, page_fetcher
+    from webpilot.watch import compare
+
+    urls = ["https://shop.webpilot.test/index.html", "https://market.webpilot.test/index.html"]
+    with open_session(OfflineWeb()) as s:
+        r = compare(page_fetcher(s), "Laptop Stand", urls)
+        assert r["best"]["site"] == "market.webpilot.test" and "cheaper by 3.49" in r["text"]
+        bottle = compare(page_fetcher(s), "Steel Water Bottle", urls)
+        assert bottle["best"]["site"] == "shop.webpilot.test" and "(out of stock)" in bottle["text"]

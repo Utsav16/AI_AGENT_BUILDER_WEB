@@ -26,6 +26,7 @@ SUGGESTIONS_DEMO = [
     "Sign me up for CloudNote with the details in my notes",
     "Add the cheapest wireless mouse on DemoShop to my cart, then tell me its name and price",
     "Tell me when the Laptop Stand on DemoShop drops below $25",
+    "Is the Laptop Stand cheaper on DemoShop or MarketPlace?",
     "What do my notes say about newsletters?",
     "Brief me",
 ]
@@ -388,6 +389,9 @@ class Deck:
         if intent.kind == "watch":
             self._new_watcher(intent, text)
             return
+        if intent.kind == "compare":
+            self._compare(intent, text)
+            return
         if intent.kind == "ask":
             out = ask_memory(self.memory, text, llm=self.llm)
             verified = [c for c in out.get("citations", []) if c["supported"]]
@@ -477,6 +481,28 @@ class Deck:
             self._push({"type": "alert", "text": r.message}, hold_ms=3000)
         MissionLog(self.memory).record(text, intent="watch", answer=msg, status="finished")
         self._push({"type": "refresh"}, hold_ms=10)
+
+    def _compare(self, intent: Any, text: str) -> None:
+        from ..missions import MissionLog
+        from ..runtime import page_fetcher
+        from ..watch import compare
+
+        subj, urls = intent.watch["subject"], intent.watch["urls"]
+        self._push({"type": "mission", "text": text, "intro": f"Checking the {subj} on {len(urls)} sites.",
+                    "say": "Comparing."}, hold_ms=1200)
+        res = compare(page_fetcher(self.session), subj, urls)
+        try:
+            shot = self.session.screenshot_b64()
+            self._push({"type": "observe", "url": self.session.page.url, "shot": shot, "memory": [], "blocked": 0,
+                        "guard": self._guard()}, hold_ms=800)
+        except Exception:
+            pass
+        lines = [{"cls": "ok" if r.get("value") is not None else "warn",
+                  "text": f"{'read' if r.get('value') is not None else 'not found'}  {r['url']}"
+                          + (f"  {r['display']}" if r.get("value") is not None else "")} for r in res["rows"]]
+        lines.append({"cls": "q", "text": f"{len(urls)} pages read · model calls 0"})
+        self._push({"type": "done", "ok": res["best"] is not None, "text": res["text"], "lines": lines}, hold_ms=3600)
+        MissionLog(self.memory).record(text, intent="compare", answer=res["text"], status="finished")
 
     def _check_watchers(self, wid: Any, quiet: bool = False, force: bool = False) -> None:
         from ..runtime import page_fetcher

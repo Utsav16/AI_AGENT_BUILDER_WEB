@@ -29,6 +29,15 @@ PRODUCTS = [
     {"id": "p12", "name": "Wireless Keyboard", "category": "Accessories", "price": 34.99, "stock": 9, "rating": 4.4},
 ]
 
+MARKET = [  # a second shop, laid out as cards (not a table), with different prices
+    {"id": "m1", "name": "Laptop Stand", "price": 26.50, "stock": 7, "seller": "DeskWorks"},
+    {"id": "m2", "name": "Wireless Mouse Silent", "price": 21.00, "stock": 3, "seller": "ClickCo"},
+    {"id": "m3", "name": "Steel Water Bottle", "price": 11.25, "stock": 0, "seller": "Hydra"},
+    {"id": "m4", "name": "Blue Notebook", "price": 3.99, "stock": 50, "seller": "PaperTrail"},
+    {"id": "m5", "name": "Wireless Keyboard", "price": 31.50, "stock": 12, "seller": "ClickCo"},
+    {"id": "m6", "name": "USB-C Cable 1m", "price": 8.49, "stock": 40, "seller": "Wired Up"},
+]
+
 _CITIES = ["Pune", "Mumbai", "Delhi", "Bengaluru", "Pune", "Chennai", "Kolkata", "Pune", "Hyderabad", "Jaipur"]
 _STATUS = ["Shipped", "Shipped", "Pending", "Shipped", "Cancelled"]
 _NAMES = ["Asha Rao", "Vikram Singh", "Meera Iyer", "Rahul Das", "Fatima Khan", "Arjun Nair", "Neha Gupta",
@@ -72,7 +81,7 @@ def fresh_state() -> dict[str, Any]:
                                                                                                    "timezone": "UTC"},
                     "saves": 0},
         "news": {"cookie_choice": None, "prefs": {"language": "en"}, "saves": 0},
-        "market": {"day": 0},
+        "market": {"day": 0, "basket": []},
     }
 
 
@@ -212,6 +221,19 @@ class OfflineWeb:
                         s["settings"][k] = body[k]
                 s["saves"] += 1
             return 200, s["settings"]
+        return 404, {"error": "not found"}
+
+    def _api_market(self, s, path, method, body, query):
+        if path == "catalog":
+            return 200, MARKET
+        if path == "basket/add" and method == "POST":
+            item = next((m for m in MARKET if m["id"] == body.get("id")), None)
+            if not item or item["stock"] <= 0:
+                return 409, {"error": "not available"}
+            s["basket"].append(item["id"])
+            return 200, {"count": len(s["basket"])}
+        if path == "basket":
+            return 200, {"items": [next(m for m in MARKET if m["id"] == i) for i in s["basket"]]}
         return 404, {"error": "not found"}
 
     def _api_news(self, s, path, method, body, query):

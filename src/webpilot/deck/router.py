@@ -42,7 +42,7 @@ ACTION = re.compile(r"\b(add|buy|order|sign ?up|sign me up|create|register|log ?
 
 @dataclass
 class Intent:
-    kind: str  # run | ask | watch | brief | remember
+    kind: str  # run | ask | watch | compare | brief | remember
     text: str
     start_url: str | None = None
     watch: dict[str, Any] = field(default_factory=dict)
@@ -101,6 +101,17 @@ def route(text: str, sites: dict[str, str] | None = None) -> Intent:
     if re.search(r"\b(?:tell|let|notify|alert|ping|warn) me(?: know)? (?:when|if)\b|^(?:watch|monitor|keep an eye on)\b",
                  low):
         return Intent("watch", t, start_url=start, watch=_watch_spec(t, start), why="watch words")
+    cmp_ = re.search(r"\b(?:compare|which (?:shop|site|store) (?:sells|has)|where is|is (?:the )?.+? cheaper)\b", low)
+    if cmp_ and (re.search(r"\bcompare\b", low) or "cheaper" in low):
+        named = [u for n, u in sites.items() if re.search(r"\b" + re.escape(n) + r"\b", low)]
+        urls = list(dict.fromkeys(named)) or ([sites["demoshop"], sites["marketplace"]] if "marketplace" in sites else [])
+        subj = re.sub(r"(?i)^.*?\b(?:compare|is|where is|which (?:shop|site|store) (?:sells|has))\s+(?:the\s+)?"
+                      r"(?:price of\s+(?:the\s+)?|prices? for\s+(?:the\s+)?)?", "", t)
+        subj = SITE_MENTION.sub(" ", subj)
+        subj = re.sub(r"(?i)\b(?:cheaper|price|prices|across|between|and|or|,)\b.*$", "", subj).strip(" ?.,")
+        subj = re.sub(r"(?i)^the\s+", "", subj)
+        if subj and len(urls) >= 2:
+            return Intent("compare", t, start_url=urls[0], watch={"subject": subj, "urls": urls}, why="comparison")
     m = re.match(r"^(?:please\s+)?(?:remember|note|don'?t forget)(?: that)?[:,]?\s+(.+)$", t, re.I)
     if m:
         return Intent("remember", t, fact=m.group(1).strip(), why="remember words")
