@@ -28,6 +28,8 @@
 - **Citation scoring:** refs like [m4] are no longer scored as numbers.
 - **Firewall intent:** a question no longer counts as a fill-in task.
 
+**One-command install.** `get.ps1` (Windows) and `get.sh` (macOS, Linux) install WebPilot and run `webpilot up`. Both prefer Python 3.12, 3.13 or 3.11, then any 3.11 or newer. They install the core first and each optional part on its own, so an optional part with no build for your Python (voice input, on 3.15 at the time of writing) is skipped with a note, not a failed install. CI runs both installers on clean Linux and Windows machines.
+
 **New visual identity.**
 - **Deck and Mission Control:** a night palette.
 - **Project site:** paper and serif, with charts drawn as static SVG from measured data.

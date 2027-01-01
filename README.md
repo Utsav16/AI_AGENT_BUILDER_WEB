@@ -48,7 +48,7 @@ After that, `webpilot up` opens it again. On Windows you can also double-click `
 - **Model:** if Ollama is installed, it starts it on 127.0.0.1 and downloads the two Qwen3 models the first time (about 3 GB). If Claude credentials are set, it can use Claude instead. With neither, the Deck opens with scripted decisions for the demo tasks and tells you how to add the free local model.
 - **Deck:** it opens the Deck on bundled offline demo sites. Nothing touches the real web until you pass `--real-web`.
 
-**What you need:** Python 3.11 or newer. For the free local model, [Ollama](https://ollama.com/download).
+**What you need:** Python 3.11 or newer; the installer picks 3.12, 3.13 or 3.11 if you have one, because every optional part has builds for those. If an optional part (voice input, Claude, PDF) can't install on your Python, the installer says so and carries on without it. For the free local model, [Ollama](https://ollama.com/download).
 
 **Other ways in:**
 - **Manual install:** `git clone https://github.com/Utsav16/AI_AGENT_BUILDER_WEB.git && cd AI_AGENT_BUILDER_WEB && pip install -e ".[all,dev]" && webpilot up`
