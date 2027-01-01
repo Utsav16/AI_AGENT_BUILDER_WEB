@@ -226,7 +226,7 @@ PLAYER = """
 <style>#player *{white-space:nowrap}#player button{font:600 10.5px/1 var(--mono);letter-spacing:.12em;padding:7px 10px;
 border:1px solid var(--rule-2);background:transparent;color:var(--ink-2);border-radius:2px;cursor:pointer}
 #player button:hover{color:var(--ink)}</style>
-<div id="player" style="position:fixed;left:50%;transform:translateX(-50%);top:7px;z-index:30;display:flex;gap:8px;
+<div id="player" style="position:fixed;right:16px;bottom:44px;z-index:30;display:flex;gap:8px;
  align-items:center;background:#171613;border:1px solid #3d3a33;border-radius:2px;padding:5px 8px;font:12px var(--mono);color:#9a9486">
   <span style="color:#ff7a2e;font-weight:600;letter-spacing:.12em">REPLAY</span>
   <span id="p_label"></span>
@@ -267,9 +267,10 @@ def deck_replay(events_file: Path | None, browser: str, label: str) -> str:
         from webpilot.deck.oracle import DemoPilot
         from webpilot.memory import Memory
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             ev = Path(tmp) / "events.json"
-            deck = Deck(memory=Memory(str(Path(tmp) / "m.db")), llm=DemoPilot(), model_label="scripted demo pilot",
+            mem = Memory(str(Path(tmp) / "m.db"))
+            deck = Deck(memory=mem, llm=DemoPilot(), model_label="scripted demo pilot",
                         demo=True, browser=browser, headless=True, voice=False, events_path=str(ev), auto_approve=True)
             deck.open()
             try:
@@ -282,6 +283,7 @@ def deck_replay(events_file: Path | None, browser: str, label: str) -> str:
                     "::next-day", "::next-day", "Brief me"], pause_ms=50)
             finally:
                 deck.close()
+                mem.close()
             data = json.loads(ev.read_text(encoding="utf-8"))
     else:
         data = json.loads(events_file.read_text(encoding="utf-8"))
@@ -293,8 +295,6 @@ def deck_replay(events_file: Path | None, browser: str, label: str) -> str:
     page = DECK.replace("<title>WebPilot Deck</title>", "<title>WebPilot Deck · replay</title>")
     page = page.replace("<script>\n(() => {", f'<script type="application/json" id="replay-snap">{snap}</script>'
                         f'<script type="application/json" id="replay-data">{payload}</script>{stub}<script>\n(() => {{', 1)
-    # the window adds your lines as you type; in a replay, each mission event carries the text you typed
-    page = page.replace("mission(e) {", "mission(e) { if (e.text) addMsg('you', e.text);", 1)
     page = page.replace("</body>", PLAYER + "\n</body>")
     return page
 

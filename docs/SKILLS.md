@@ -35,9 +35,27 @@ Skills are saved in the memory database with counters for uses, successes and fa
 
 ## Measured
 
-The experiment is `scripts/experiments/skill_curve.py`. It runs three shopping tasks in a row on the offline shop, sharing one memory, once with skills and once without. The model is real, `qwen3:4b-instruct-2507` on a laptop CPU.
+**The setup.** The experiment is `scripts/experiments/skill_curve.py`, with `qwen3:4b-instruct-2507` running on a laptop CPU (Intel Core Ultra 5 235U, no GPU). It runs three shopping tasks in a row on the offline shop, sharing one memory, and each task's deterministic checker reads the cart:
+- Task 1 learns the skill.
+- Tasks 2 and 3 run with skills on.
+- Tasks 2 and 3 run again with skills off.
 
-The results are in the README and on the project page (Fig. 3 and 4).
+**Results:**
+
+| Task | Skills on | Skills off |
+|---|---|---|
+| 1. Cheapest wireless mouse | 13 model calls, 910 s, pass; compiled *"Add the cheapest {p1} that is in stock to the cart, then tell me its name and price."* (5 steps) | the same run |
+| 2. Cheapest water bottle | 1 model call, 5 replayed, 69 s, pass | 8 model calls, 524 s, pass |
+| 3. Cheapest wireless keyboard | 1 model call, 5 replayed, 68 s, pass | 6 model calls, 482 s, pass |
+
+**In total.** Tasks 2 and 3 needed 2 model calls in 137 s with skills, against 14 model calls in 1,006 s without: 7.3× faster. Both arms passed every task.
+
+**How it was run:**
+- **One code version.** Both arms of tasks 2 and 3 ran on the same code, one trial each.
+- **One learning run.** Task 1 ran once, and its trajectory seeded the skill for the skills-on arm (`--seed-trajectory`). It counts as task 1 in both columns, because until it finishes no skill exists, with skills on or off.
+- **Not a held-out score.** Reaching this took the development fixes listed in [BENCHMARK.md](BENCHMARK.md#how-real-failures-shaped-the-agent), so treat these as development numbers.
+
+The project page draws these as Fig. 3 and 4.
 
 ## Commands
 

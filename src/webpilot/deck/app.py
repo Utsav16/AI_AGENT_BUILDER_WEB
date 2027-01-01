@@ -440,6 +440,8 @@ class Deck:
         from ..missions import MissionLog
 
         self.stop_flag = False
+        if self.events_path:  # the window shows your line as you type it; a replay needs it recorded
+            self.events.append({"type": "you", "text": text, "_hold": 900})
         sites = DEMO_SITES if self.demo else {}
         intent = route(text, sites)
         log = MissionLog(self.memory)

@@ -24,7 +24,10 @@ jobs:
           pip install -e ".[anthropic,dev]"
           python -m playwright install --with-deps chromium
       - name: Unit and browser tests (no model needed)
-        run: pytest -q
+        shell: bash
+        run: |
+          set -o pipefail
+          pytest -q -rfE 2>&1 | tee pytest.log || { echo "::error title=pytest::$(grep -E 'FAILED|ERROR|Error|assert' pytest.log | head -12 | tr '\n' '|' | cut -c1-3000)"; exit 1; }
       - name: Oracle benchmark (12 tasks x 2 trials)
         run: webpilot bench --oracle --repeats 2 --out runs/ci
       - name: Memory-off ablation (report only; tests/test_memory_browser.py asserts it)
@@ -48,11 +51,15 @@ jobs:
         env:
           WEBPILOT_DIR: ${{ runner.temp }}/WebPilot
           WEBPILOT_UP_ARGS: --check
-        run: sh get.sh
+        run: |
+          set -o pipefail
+          sh get.sh 2>&1 | tee install.log || { echo "::error title=installer::$(tail -15 install.log | tr '\n' '|')"; exit 1; }
       - name: One-command install (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         env:
           WEBPILOT_DIR: ${{ runner.temp }}\WebPilot
           WEBPILOT_UP_ARGS: --check
-        run: Get-Content -Raw ./get.ps1 | Invoke-Expression
+        run: |
+          try { Get-Content -Raw ./get.ps1 | Invoke-Expression *>&1 | Tee-Object -FilePath install.log; if ($LASTEXITCODE) { throw "exit code $LASTEXITCODE" } }
+          catch { $tail = (Get-Content install.log -Tail 15 -ErrorAction SilentlyContinue) -join ' | '; Write-Host "::error title=installer::$($_.Exception.Message) :: $tail"; exit 1 }

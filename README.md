@@ -75,15 +75,18 @@ After that, `webpilot up` opens it again. On Windows you can also double-click `
 
 **Safety still applies.** Replayed steps go through every safety check: a replayed "Place order" still asks you. [More in docs/SKILLS.md](docs/SKILLS.md).
 
-**Measured on a real Qwen3-4B on a laptop CPU.** Three shopping jobs share one memory. Job 1 learns; jobs 2 and 3 reuse what it learned:
+**Measured on a real Qwen3-4B on a laptop CPU.** Three shopping jobs share one memory. Job 1 learns; jobs 2 and 3 reuse what it learned. The same two jobs were then run again with skills switched off:
 
-| Job | Model calls | Replayed from the skill | Time | Result |
-|---|---:|---:|---:|:---:|
-| 1. Cheapest wireless mouse (learns) | 13 | 0 | 15.2 min | pass |
-| 2. Cheapest water bottle | **1** | 5 | **69 s** | pass |
-| 3. Cheapest wireless keyboard | **1** | 5 | **68 s** | pass |
+| Job | With skills | Without skills |
+|---|---|---|
+| 1. Cheapest wireless mouse (learns the skill) | 13 model calls, 15.2 min, pass | (same run: no skill exists yet) |
+| 2. Cheapest water bottle | **1 model call, 69 s**, pass | 8 model calls, 524 s, pass |
+| 3. Cheapest wireless keyboard | **1 model call, 68 s**, pass | 6 model calls, 482 s, pass |
+| Jobs 2 and 3 together | **2 model calls, 2 min 17 s** | 14 model calls, 16 min 46 s: **7.3× slower** |
 
-The replayed steps took 0.0 s each. The one model call is the final answer, which the model writes from the page. The comparison with skills switched off is in [docs/SKILLS.md](docs/SKILLS.md).
+The replayed steps took 0.0 s each. The one model call is the final answer, which the model writes from the page. ([Details and method](docs/SKILLS.md))
+
+<p align="center"><img src="docs/media/fig-skills-calls.svg" alt="Bar chart: model calls per task with and without skills; jobs 2 and 3 need 1 call with skills against 8 and 6 without" width="760"></p>
 
 ### 3. A data-flow firewall
 

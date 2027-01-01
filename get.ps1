@@ -36,7 +36,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
 Set-Location $Dir
 $pyArgs = @(); if ($Py.Length -gt 1) { $pyArgs = $Py[1..($Py.Length - 1)] }
 if (-not (Test-Path ".venv\Scripts\python.exe")) { & $Py[0] @pyArgs -m venv .venv }
-Write-Host "Installing (the first time takes a few minutes)…"
+Write-Host "Installing (the first time takes a few minutes)..."
 & .\.venv\Scripts\python.exe -m pip install --upgrade pip --quiet --disable-pip-version-check
 & .\.venv\Scripts\python.exe -m pip install -e ".[all]" --quiet --disable-pip-version-check
 $upArgs = @(); if ($env:WEBPILOT_UP_ARGS) { $upArgs = $env:WEBPILOT_UP_ARGS -split ' ' }

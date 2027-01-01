@@ -5,10 +5,11 @@ import subprocess
 import sys
 import wave
 
-import numpy as np
 import pytest
 
-from webpilot.voice import available, wav_samples
+np = pytest.importorskip("numpy")  # comes with the optional voice extra (faster-whisper)
+
+from webpilot.voice import available, wav_samples  # noqa: E402
 
 
 def _wav(samples: np.ndarray, rate: int, channels: int = 1) -> bytes:
