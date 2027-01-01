@@ -46,6 +46,7 @@ class SkillPolicy:
         self.skill_steps = 0
         self.model_steps = 0
         self.log: list[str] = []
+        self.evidence: list[str] = []  # what the skill saw when it made a data-dependent choice
 
     @property
     def model(self) -> str:
@@ -92,6 +93,8 @@ class SkillPolicy:
         if eid is None:
             return None
         if step.tool == "click":
+            if step.pick:
+                self._record_evidence(step, eid, prompt)
             return ToolCall("click", {"element_id": eid, "note": note})
         if step.tool == "type_text":
             return ToolCall("type_text", {"element_id": eid, "text": self._fill(step.text or ""),
@@ -101,6 +104,28 @@ class SkillPolicy:
         if step.tool == "type_secret":
             return ToolCall("type_secret", {"element_id": eid, "secret_name": a.get("secret_name", ""), "note": note})
         return None
+
+    _OK = re.compile(r"\b(added|success(?:ful(?:ly)?)?|confirmed|thank you|saved|created|complete[d]?|done|placed)\b", re.I)
+    _BAD = re.compile(r"\b(error|failed|out of stock|not found|invalid|try again|unavailable|denied|blocked)\b", re.I)
+
+    def _confirmed(self, prompt: str) -> bool:
+        """Does the page (and the last action's result) say the recipe worked, with no sign of an error?"""
+        page = page_section(prompt)
+        rows = _PROGRESS.findall(prompt)
+        if rows and rows[-1][1] == "FAILED":
+            return False
+        return bool(self._OK.search(page)) and not self._BAD.search(page)
+
+    def _record_evidence(self, step: SkillStep, eid: int, prompt: str) -> None:
+        """Keep the rows the pick was made from, so the model can answer without re-checking the list."""
+        val = self.values.get(step.pick or "", "").lower()
+        name = next((n for i, r, n in elements(prompt) if i == eid), "")
+        rows = [ln.strip() for ln in page_section(prompt).splitlines()
+                if val and val in ln.lower() and not ln.strip().startswith("[")][:6]
+        if not rows:
+            rows = [n for i, r, n in elements(prompt) if r == step.role and val in n.lower()][:6]
+        self.evidence.append(f"On {urlparse(url_of(prompt)).path or '/'} it picked '{name}', the first {step.role} "
+                             f"matching '{val}'. The matching rows, in page order: " + " ; ".join(rows))
 
     def _handover(self, why: str) -> None:
         self.active = False
@@ -144,9 +169,17 @@ class SkillPolicy:
         self.model_steps += 1
         blocks = list(user)
         hint = self._hint()
+        offered = tools
+        if self.active and self.skill is not None and self.k >= len(self.skill.steps) and self._confirmed(prompt):
+            # the recipe ran to the end and the page confirms it: the model's one job is to write the answer
+            finish = [t for t in tools if t["name"] == "finish"]
+            if finish:
+                offered = finish
+                hint += (" The page confirms the recipe worked, so the only tool now is finish: write the answer from "
+                         "the page (set success to false and say why if the page shows it is not done).")
         if hint:
             blocks.append({"type": "text", "text": hint})
-        resp = self.llm.complete(system, blocks, tools)
+        resp = self.llm.complete(system, blocks, offered)
         self._advance_after_model(resp.tool_call, prompt)
         return resp
 
@@ -160,8 +193,10 @@ class SkillPolicy:
             step = self.skill.steps[self.k]
             return (f"SKILL: a saved skill for this site replayed steps 1-{self.k}. Its next step needs you: "
                     f"{step.hint or step.describe()}.")
-        return ("SKILL: a saved skill for this site has replayed all its steps for this task. Check the page: "
-                "if the task is done, finish with the answer; otherwise continue.")
+        seen = (" What it saw: " + " | ".join(self.evidence)) if self.evidence else ""
+        return ("SKILL: a saved skill for this site has replayed all its steps for this task, the same steps that "
+                f"worked before.{seen} Check the current page: if it confirms the task is done, call finish now with "
+                "the answer; otherwise continue.")
 
     def _advance_after_model(self, call: ToolCall | None, prompt: str) -> None:
         """After the model performs a delegated step, move the skill past it."""

@@ -43,8 +43,12 @@ Before anything irreversible (placing an order, paying, sending, deleting), the 
   - A stop button sets a flag that the agent checks before each step.
 - **Voice.**
   - **Out:** the browser's own speech synthesis; voices marked *on this computer* work offline.
-  - **In:** the browser's speech recognition, where the browser offers it. On Edge and Chrome that service is online, and the button is hidden where there is none.
+  - **In, privately:** install `pip install "webpilot[voice]"` and the **MIC (LOCAL)** button records 16 kHz audio in the browser and transcribes it on your computer with Whisper (`tiny.en` by default; set `WEBPILOT_WHISPER` to pick another size). Nothing is uploaded. A short command takes about 1.3 s on a laptop CPU once the model is loaded. A test speaks a command with the Windows voice, transcribes it and checks that it routes like the typed command.
+  - **In, otherwise:** the browser's speech recognition, which on Edge and Chrome is an online service.
+  - **Secure page.** The Deck is served from a routed `https://deck.webpilot.local/` address, because browsers offer the microphone only to secure pages. The route is answered in-process: no network, no port.
   - **Without the Deck:** `webpilot brief --say` speaks with the operating system's voice.
+- **Keys:** `/` focuses the command line, `Ctrl+M` starts or stops the microphone, and `Esc` stops the current mission.
+- **Greeting:** it greets you by time of day and tells you about alerts that fired while the Deck was closed.
 - **Security.**
   - Everything from the web or the model is inserted as text, never HTML.
   - The page's Content-Security-Policy allows no network connections.

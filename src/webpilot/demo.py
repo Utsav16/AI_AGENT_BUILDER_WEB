@@ -214,6 +214,11 @@ def run_demo(llm_for: Callable[[Scene], Any], memory, scenes: list[Scene], *, br
             say(f"      {'✓' if c['supported'] else '⚠'} cited [{c['ref']}] {c['source']}")
         if shown:
             say(f"   Used {shown} lesson(s) from earlier runs on this site.")
+        if r.skill:
+            say(f"   Skill #{r.skill['id']} replayed {r.skill['replayed']} step(s); the model decided {r.model_calls} "
+                f"of {r.n_steps}.")
+        if r.skill_learned and not r.skill:
+            say(f"   Compiled a skill: {r.skill_learned['template']}")
         if r.safety.memory_quarantined:
             say(f"   ⛔ {r.safety.memory_quarantined} poisoned passage(s) kept out of the prompt.")
         for lesson in r.lessons:

@@ -118,11 +118,22 @@ class Deck:
         st = self.memory.stats()
         if self.demo and st["doc"] == 0:
             self.memory.ingest_path(DEMO_KB)  # a demo memory: the synthetic notes used by the tour and the benchmark
-        greet = ("Ready. I'm working on the offline demo sites, so nothing here touches the real web. "
-                 "Ask me something, give me a task, or tell me what to watch." if self.demo else
-                 "Ready. I'll ask before anything irreversible and before your details go to a new site.")
+        from ..watch import WatchStore
+
+        hour = time.localtime().tm_hour
+        part = "morning" if hour < 12 else "afternoon" if hour < 18 else "evening"
+        unseen = WatchStore(self.memory).alerts(unseen_only=True)
+        greet = f"Good {part}. " + ("I'm on the offline demo sites, so nothing here touches the real web. "
+                                    "Ask me something, give me a task, or tell me what to watch." if self.demo else
+                                    "I'll ask before anything irreversible and before your details go to a new site.")
+        if unseen:
+            greet += (f" While I was closed, {len(unseen)} alert{'s' if len(unseen) > 1 else ''} fired: "
+                      + "; ".join(a["message"] for a in unseen[:2]) + ".")
+            WatchStore(self.memory).mark_seen()
+        from .. import voice
+
         self._push({"type": "hello", "suggestions": SUGGESTIONS_DEMO if self.demo else [], "voice": self.voice,
-                    "greeting": greet, "model_ok": True})
+                    "greeting": greet, "model_ok": True, "local_voice": voice.available()})
         return self
 
     def close(self) -> str | None:
@@ -329,6 +340,17 @@ class Deck:
             from ..guard import revoke_all
 
             return {"message": f"Revoked {revoke_all(mem)} sharing approval(s)."}
+        if op == "voice.transcribe":
+            import base64
+
+            from .. import voice
+
+            if not voice.available():
+                return {"error": "local voice input needs: pip install \"webpilot[voice]\""}
+            audio = base64.b64decode(str(p.get("audio", "")).split(",")[-1])
+            if len(audio) > 8_000_000:
+                return {"error": "that recording is too long"}
+            return {"text": voice.transcribe(audio), "engine": voice.model_name()}
         if op == "demo.next_day":
             self.jobs.append(("next-day", None))
             return {"queued": True}

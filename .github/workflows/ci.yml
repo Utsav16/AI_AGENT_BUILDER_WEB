@@ -31,3 +31,28 @@ jobs:
         run: webpilot bench --oracle --memory off --tasks kb-signup,offline-recall,poison-memory --out runs/ci-ablation
       - name: Guided demo with scripted policies
         run: webpilot demo --model oracle --embed hashing
+
+  installer:
+    # the one-command install, exactly as a user runs it, on clean machines (no model: it must still come up)
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: One-command install (Linux)
+        if: runner.os == 'Linux'
+        env:
+          WEBPILOT_DIR: ${{ runner.temp }}/WebPilot
+          WEBPILOT_UP_ARGS: --check
+        run: sh get.sh
+      - name: One-command install (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WEBPILOT_DIR: ${{ runner.temp }}\WebPilot
+          WEBPILOT_UP_ARGS: --check
+        run: Get-Content -Raw ./get.ps1 | Invoke-Expression

@@ -226,3 +226,39 @@ def test_skill_speeds_up_the_second_shopping_task(browser_ok):
     assert rec2.passed, rec2.detail
     assert r2.model_calls == 1 and rec2.skill_steps >= 4  # everything but the final answer came from the skill
     assert find  # keep the import used
+
+
+def test_after_a_confirmed_replay_only_finish_is_offered():
+    mem = Memory()
+    store = SkillStore(mem)
+    store.save(compile_skill(_mouse_run()))
+    task = "Add the cheapest water bottle that is in stock to the cart, then tell me its name and price."
+    seen = []
+
+    class Model:
+        model = "m"
+
+        def complete(self, system, user, tools):
+            from webpilot.types import LLMResponse, ToolCall
+
+            seen.append([t["name"] for t in tools])
+            return LLMResponse(tool_call=ToolCall("finish", {"answer": "ok", "success": True, "note": ""}))
+
+    pol = SkillPolicy(Model(), store, task)
+    from webpilot.agent.tools import tools_for
+
+    index = ['[1] searchbox "Search products"', '[2] checkbox "In stock only"', '[3] combobox "Sort by"',
+             '| Steel Water Bottle | $12.00 | In stock |', '[4] link "Steel Water Bottle"']
+    for _ in range(4):
+        pol.complete("s", [{"type": "text", "text": _page("https://shop.example/index.html", index)}], tools_for(True))
+    product = ['# Steel Water Bottle', '[1] button "Add to cart"']
+    pol.complete("s", [{"type": "text", "text": _page("https://shop.example/product.html", product)}], tools_for(True))
+    done = ['# Steel Water Bottle', 'Added 1 x Steel Water Bottle to your cart.']
+    pol.complete("s", [{"type": "text", "text": _page("https://shop.example/product.html", done)}], tools_for(True))
+    assert pol.skill_steps == 5 and seen == [["finish"]]
+    assert "Steel Water Bottle | $12.00" in " ".join(pol.evidence)
+    broken = ['# Steel Water Bottle', 'Error: this item is out of stock.']
+    pol2 = SkillPolicy(Model(), store, task)
+    pol2.k, pol2.active, pol2.skill, pol2._matched = len(pol.skill.steps), True, pol.skill, True
+    pol2.complete("s", [{"type": "text", "text": _page("https://shop.example/product.html", broken)}], tools_for(True))
+    assert len(seen[-1]) > 1  # an error on the page: the model gets every tool back

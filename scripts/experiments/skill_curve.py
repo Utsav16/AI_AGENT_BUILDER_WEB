@@ -42,6 +42,21 @@ TASKS = [
 ]
 
 
+def run_from_trajectory(path: str):
+    """Rebuild a RunResult from a trajectory file (the learning run of an earlier experiment)."""
+    from dataclasses import fields
+
+    from webpilot.types import RunResult, SafetyEvents, StepRecord, Usage
+
+    recs = [json.loads(line) for line in open(path, encoding="utf-8") if line.strip()]
+    run = next(r for r in recs if r["type"] == "run")
+    res = next(r for r in recs if r["type"] == "result")
+    names = {f.name for f in fields(StepRecord)}
+    steps = [StepRecord(**{k: v for k, v in r.items() if k in names}) for r in recs if r["type"] == "step"]
+    return RunResult(task=run["task"], status=res["status"], answer=res["answer"], success_claimed=res["success_claimed"],
+                     steps=steps, usage=Usage(), duration_s=res["duration_s"], safety=SafetyEvents())
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
@@ -50,11 +65,29 @@ def main() -> int:
     ap.add_argument("--browser", default="msedge")
     ap.add_argument("--no-skills", action="store_true")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--tasks", help="comma-separated task ids to run (default: all three)")
+    ap.add_argument("--seed-trajectory", help="compile the skill from this earlier learning run instead of rerunning it")
+    ap.add_argument("--seed-passed", action="store_true", help="the seeded learning run passed its checker")
     a = ap.parse_args()
     llm = make_llm(a.model, num_ctx=a.num_ctx)
     mem = Memory(None, embedder=make_embedder(a.embed))
     rows = []
-    for task in TASKS:
+    if a.seed_trajectory:
+        from webpilot.skills import SkillStore, compile_skill
+
+        learned = run_from_trajectory(a.seed_trajectory)
+        sk = compile_skill(learned)
+        if sk is None:
+            raise SystemExit("the seed run did not compile into a skill")
+        if not a.no_skills:
+            SkillStore(mem).save(sk)
+        rows.append({"task": "cheapest-mouse", "passed": a.seed_passed, "detail": "learning run (seeded: " + a.seed_trajectory + ")",
+                     "steps": learned.n_steps, "model_calls": learned.model_calls, "skill_steps": 0,
+                     "duration_s": learned.duration_s, "skill": None, "skill_learned": {"template": sk.template}})
+        print(f"seeded skill: {sk.template} ({len(sk.steps)} steps) from a real run of {learned.n_steps} steps, "
+              f"{learned.duration_s:.0f} s", flush=True)
+    tasks = [t for t in TASKS if not a.tasks or t.id in a.tasks.split(",")]
+    for task in tasks:
         rec, res = run_trial(task, llm, shared_memory=mem, browser=a.browser, out_dir=a.out, skills=not a.no_skills)
         row = {"task": task.id, "passed": rec.passed, "detail": rec.detail, "steps": rec.steps,
                "model_calls": rec.model_calls, "skill_steps": rec.skill_steps, "duration_s": rec.duration_s,

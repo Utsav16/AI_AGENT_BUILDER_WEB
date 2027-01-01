@@ -14,6 +14,9 @@ from ..guard import QUESTION
 
 DEMO_SITES = {
     "demoshop": "https://shop.webpilot.test/index.html",
+    "demo shop": "https://shop.webpilot.test/index.html",  # how speech-to-text writes it
+    "market place": "https://market.webpilot.test/index.html",
+    "cloud note": "https://forms.webpilot.test/index.html",
     "the shop": "https://shop.webpilot.test/index.html",
     "shop": "https://shop.webpilot.test/index.html",
     "marketplace": "https://market.webpilot.test/index.html",

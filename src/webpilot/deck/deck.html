@@ -186,7 +186,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;font-family:var
         <div class="suggest" id="suggest"></div>
         <form class="cmd" id="cmd" autocomplete="off">
           <span class="p" aria-hidden="true">›</span>
-          <input id="q" placeholder="Tell WebPilot what to do, or ask it something…" aria-label="Command">
+          <input id="q" placeholder="Tell WebPilot what to do, or ask it something…   ( / to type, Ctrl+M to talk )" aria-label="Command">
           <button type="button" class="tb" id="mic" title="Hold to talk">MIC</button>
           <button type="button" class="tb on" id="voice" title="Speak answers aloud">VOICE ON</button>
           <button type="button" class="tb" id="stop" disabled>STOP</button>
@@ -312,12 +312,41 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;font-family:var
   function setVoice(on) { S.voice = on; ['voice', 's-voice'].forEach(id => { $(id).textContent = on ? 'VOICE ON' : 'VOICE OFF'; $(id).classList.toggle('on', on); }); if (!on && window.speechSynthesis) speechSynthesis.cancel(); }
   $('voice').onclick = () => setVoice(!S.voice); $('s-voice').onclick = () => setVoice(!S.voice);
 
-  // ---- voice in (the browser's speech recognition, where it exists) ----
+  // ---- voice in: local Whisper on this computer when installed (private), else the browser's speech service ----
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let rec = null;
-  if (!SR) { $('mic').disabled = true; $('mic').title = 'This browser has no speech recognition'; }
+  let rec = null, media = null, chunks = [];
+  function micIdle() { $('mic').classList.remove('rec'); $('mic').textContent = S.localVoice ? 'MIC (LOCAL)' : 'MIC'; }
+  // record 16 kHz mono PCM and wrap it as a WAV: Python reads it with no audio decoder
+  function wav(samples, rate) {
+    const buf = new ArrayBuffer(44 + samples.length * 2), v = new DataView(buf);
+    const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    w(0, 'RIFF'); v.setUint32(4, 36 + samples.length * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true);
+    v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, samples.length * 2, true);
+    for (let i = 0; i < samples.length; i++) { const x = Math.max(-1, Math.min(1, samples[i])); v.setInt16(44 + i * 2, x < 0 ? x * 32768 : x * 32767, true); }
+    let bin = ''; const bytes = new Uint8Array(buf); for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+    return btoa(bin);
+  }
+  async function localMic() {
+    if (media) { media.stop(); return; }
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1}}); } catch (e) { toast('Microphone: ' + e.message); return; }
+    const ctx = new (window.AudioContext || window.webkitAudioContext)({sampleRate: 16000});
+    const src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1);
+    chunks = []; proc.onaudioprocess = ev => chunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+    src.connect(proc); proc.connect(ctx.destination);
+    media = {stop: async () => {
+      proc.disconnect(); src.disconnect(); stream.getTracks().forEach(t => t.stop()); const rate = ctx.sampleRate; await ctx.close(); media = null;
+      const n = chunks.reduce((a, c) => a + c.length, 0), all = new Float32Array(n); let o = 0; chunks.forEach(c => { all.set(c, o); o += c.length; });
+      $('mic').textContent = 'TRANSCRIBING';
+      const res = await call('voice.transcribe', {audio: wav(all, rate)}); micIdle();
+      if (res.text) { $('q').value = res.text; submit(); } else toast(res.error || 'I did not catch that.');
+    }};
+    $('mic').classList.add('rec'); $('mic').textContent = 'LISTENING · CLICK TO SEND';
+  }
   $('mic').onclick = () => {
-    if (!SR) return;
+    if (S.localVoice) { localMic(); return; }
+    if (!SR) { toast('No speech input here: install the local voice extra (pip install "webpilot[voice]").'); return; }
     if (rec) { rec.stop(); return; }
     rec = new SR(); rec.lang = 'en-US'; rec.interimResults = true;
     $('mic').classList.add('rec'); $('mic').textContent = 'LISTENING';
@@ -343,6 +372,12 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;font-family:var
     $('q').value = ''; addMsg('you', text); call('submit', {text});
   }
   $('cmd').onsubmit = ev => { ev.preventDefault(); submit(); };
+  document.addEventListener('keydown', ev => {
+    const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement && document.activeElement.tagName);
+    if (ev.key === '/' && !typing) { ev.preventDefault(); show('comms'); $('q').focus(); }
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'm') { ev.preventDefault(); $('mic').click(); }
+    if (ev.key === 'Escape' && S.busy) $('stop').click();
+  });
   $('stop').onclick = () => call('stop');
   function suggestions(list) {
     const s = $('suggest'); s.replaceChildren();
@@ -492,7 +527,8 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;font-family:var
 
   // ---- events from Python ----
   const on = {
-    hello(e) { suggestions(e.suggestions || []); S.voice = e.voice !== false; setVoice(S.voice); refresh(); if (e.greeting) { addMsg('pilot', e.greeting); } if (!e.model_ok) setPill('NO MODEL', 'off'); },
+    hello(e) { suggestions(e.suggestions || []); S.voice = e.voice !== false; setVoice(S.voice); S.localVoice = !!e.local_voice; micIdle(); if (!S.localVoice && !SR) $('mic').title = 'Install the local voice extra for private speech input';
+      refresh(); if (e.greeting) { addMsg('pilot', e.greeting); } if (!e.model_ok) setPill('NO MODEL', 'off'); },
     pilot(e) { addMsg('pilot', e.text, {lines: e.lines}); if (e.say !== false) speak(e.say || e.text); },
     alert(e) { addMsg('alert', e.text); toast(e.text, 7000); speak(e.text); if ($('v-watch').classList.contains('on')) loadWatch(); },
     note(e) { addMsg('sys', e.text); },

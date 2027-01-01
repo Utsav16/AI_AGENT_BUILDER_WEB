@@ -155,7 +155,12 @@ def skill_figures() -> tuple[str, dict]:
     names = {"cheapest-mouse": "1. Wireless mouse (learns)", "cheapest-bottle": "2. Water bottle",
              "cheapest-keyboard": "3. Wireless keyboard"}
     rows_c, rows_t, table = [], [], []
-    for a, b in zip(off["rows"], on["rows"]):
+    off_by = {r["task"]: r for r in off["rows"]}
+    # task 1 is the learning run: with or without skills it runs under the same condition (no skill exists yet),
+    # so when the skills-off arm skipped it, the same run stands for both
+    pairs = [(off_by.get(b["task"]) or (b if i == 0 else None), b) for i, b in enumerate(on["rows"])]
+    pairs = [(a, b) for a, b in pairs if a is not None]
+    for a, b in pairs:
         lab = names.get(a["task"], a["task"])
         rows_c.append({"label": lab, "values": {"off": a["model_calls"], "on": b["model_calls"]}})
         rows_t.append({"label": lab, "values": {"off": round(a["duration_s"] / 60, 2), "on": round(b["duration_s"] / 60, 2)}})
@@ -167,14 +172,15 @@ def skill_figures() -> tuple[str, dict]:
     fig_time = hbars(rows_t, series, lambda v, axis=False: (f"{v:g}" if axis else f"{v:.1f} min"), "Minutes per task", "")
     export_svg("fig-skills-calls.svg", fig_calls)
     export_svg("fig-skills-time.svg", fig_time)
-    rep_off = sum(r["duration_s"] for r in off["rows"][1:])
-    rep_on = sum(r["duration_s"] for r in on["rows"][1:])
+    reuse = pairs[1:]
+    rep_off = sum(a["duration_s"] for a, _ in reuse)
+    rep_on = sum(b["duration_s"] for _, b in reuse)
     stats = {"speedup": rep_off / rep_on if rep_on else 0,
-             "calls_off": sum(r["model_calls"] for r in off["rows"][1:]),
-             "calls_on": sum(r["model_calls"] for r in on["rows"][1:]),
-             "replayed": sum(r["skill_steps"] for r in on["rows"][1:]),
-             "passed_on": sum(r["passed"] for r in on["rows"]), "passed_off": sum(r["passed"] for r in off["rows"]),
-             "n": len(on["rows"])}
+             "calls_off": sum(a["model_calls"] for a, _ in reuse),
+             "calls_on": sum(b["model_calls"] for _, b in reuse),
+             "replayed": sum(b["skill_steps"] for _, b in reuse),
+             "passed_on": sum(b["passed"] for _, b in pairs), "passed_off": sum(a["passed"] for a, _ in pairs),
+             "n": len(pairs), "min_on": rep_on / 60, "min_off": rep_off / 60}
     html_ = (f'<figure><div class="fig">{fig_calls}</div><figcaption><b>Fig. 3</b> Model calls per task, real '
              f'Qwen3-4B on a laptop CPU. With skills on, task 1 is compiled into a skill and tasks 2 and 3 replay it.'
              f'</figcaption></figure><figure><div class="fig">{fig_time}</div><figcaption><b>Fig. 4</b> Minutes per '

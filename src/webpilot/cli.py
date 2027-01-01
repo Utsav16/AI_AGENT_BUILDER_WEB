@@ -418,6 +418,19 @@ def cmd_doctor(a) -> int:
         line(True, "Pillow (GIF recording)")
     except ImportError:
         line(None, "Pillow", "optional, for --record: pip install pillow")
+    from . import voice
+
+    line(True if voice.available() else None, "Private voice input (local Whisper)",
+         f"ready, model {voice.model_name()}" if voice.available() else 'optional: pip install "webpilot[voice]"')
+    try:
+        from .memory import open_memory
+        from .skills import SkillStore
+        from .watch import WatchStore
+
+        m2 = open_memory(a.memory, "hashing")
+        line(True, "Skills and watchers", f"{len(SkillStore(m2).all())} skill(s), {len(WatchStore(m2).all())} watcher(s)")
+    except Exception as e:
+        line(None, "Skills and watchers", str(e))
     return 0 if ok_all else 1
 
 
@@ -598,6 +611,98 @@ def cmd_deck(a) -> int:
     return 0
 
 
+def _browser_ready(choice: str) -> bool:
+    try:
+        from .browser.session import BrowserSession
+
+        BrowserSession(browser=choice).start().close()
+        return True
+    except Exception:
+        return False
+
+
+def _find_ollama() -> str | None:
+    import shutil
+
+    exe = os.environ.get("OLLAMA_EXE") or shutil.which("ollama")
+    if exe:
+        return exe
+    for guess in (os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Ollama", "ollama.exe"),
+                  "/usr/local/bin/ollama", "/opt/homebrew/bin/ollama", "/Applications/Ollama.app/Contents/Resources/ollama"):
+        if guess and os.path.exists(guess):
+            return guess
+    return None
+
+
+def cmd_up(a) -> int:
+    """One command: make sure there is a browser and (if Ollama is here) the local model, then open the Deck."""
+    import subprocess
+
+    from .llm.ollama import DEFAULT_EMBED_MODEL, DEFAULT_MODEL, ollama_status, pull
+
+    print("WebPilot · getting ready")
+    if _browser_ready(a.browser):
+        print("  ✓ browser")
+    else:
+        print("  · no Chromium-based browser found: installing Playwright's Chromium (one time)…", flush=True)
+        subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"], check=False)
+        if not _browser_ready(a.browser):
+            print("  ✗ still no browser. Install Microsoft Edge or Google Chrome, then run `webpilot up` again.")
+            return 1
+        print("  ✓ browser")
+    st = ollama_status()
+    if not st["running"] and not a.no_start_ollama:
+        exe = _find_ollama()
+        if exe:
+            print("  · starting Ollama on 127.0.0.1 (it stays local to this computer)…", flush=True)
+            env = dict(os.environ, OLLAMA_HOST="127.0.0.1:11434")
+            flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            subprocess.Popen([exe, "serve"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             stdin=subprocess.DEVNULL, creationflags=flags if sys.platform == "win32" else 0,
+                             start_new_session=sys.platform != "win32")
+            for _ in range(40):
+                time.sleep(0.5)
+                st = ollama_status()
+                if st["running"]:
+                    break
+    claude = bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
+    if st["running"]:
+        print(f"  ✓ Ollama {st['version']}")
+        for m in (DEFAULT_MODEL, DEFAULT_EMBED_MODEL):
+            if m in st["models"]:
+                print(f"  ✓ {m}")
+            elif a.no_pull:
+                print(f"  · {m} not installed (--no-pull)")
+            else:
+                print(f"  · downloading {m} (one time)…", flush=True)
+                last = [""]
+
+                def show(msg, _last=last):
+                    pct = msg.rsplit(" ", 1)[-1]
+                    if pct != _last[0] and (pct.endswith("0%") or pct == "100%"):
+                        print(f"    {msg}", flush=True)
+                        _last[0] = pct
+                pull(m, progress=show)
+        model = "auto"
+    elif claude:
+        print("  ✓ Claude credentials found (no local model)")
+        model = "auto"
+    else:
+        model = "oracle"
+        print("  · no local model: Ollama is not installed. The Deck opens with scripted decisions for the demo tasks.")
+        print("    For the real, free, local model: install Ollama (https://ollama.com/download), then run `webpilot up`.")
+    if a.check:
+        print(f"Ready. `webpilot deck --model {model}` would open now.")
+        return 0
+    argv = ["deck", "--model", model, "--browser", a.browser]
+    if a.real_web:
+        argv.append("--real-web")
+    if a.no_voice:
+        argv.append("--no-voice")
+    print("Opening the Deck…", flush=True)
+    return main(argv)
+
+
 def cmd_report(a) -> int:
     from .report import write_report
 
@@ -753,6 +858,15 @@ def build_parser() -> argparse.ArgumentParser:
     so.add_argument("--num-ctx", type=int, default=12288)
     so.add_argument("--no-test", action="store_true")
     so.set_defaults(fn=cmd_setup_ollama)
+
+    up = sub.add_parser("up", help="one command: get the browser and the local model ready, then open the Deck")
+    up.add_argument("--browser", default="auto")
+    up.add_argument("--real-web", action="store_true", help="browse the real web instead of the offline demo sites")
+    up.add_argument("--no-voice", action="store_true")
+    up.add_argument("--no-pull", action="store_true", help="don't download models")
+    up.add_argument("--no-start-ollama", action="store_true", help="don't start Ollama if it is installed but stopped")
+    up.add_argument("--check", action="store_true", help="get everything ready, but don't open the Deck")
+    up.set_defaults(fn=cmd_up)
 
     dk = sub.add_parser("deck", help="the Deck: talk to WebPilot (typed or spoken); it browses, remembers, watches, briefs")
     model_args(dk)

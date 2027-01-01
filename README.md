@@ -10,7 +10,7 @@ It runs on a laptop CPU with a local Qwen3, for free and in private, or on Claud
 **[Project page](https://utsav16.github.io/AI_AGENT_BUILDER_WEB/)** · **[Watch a recorded session](https://utsav16.github.io/AI_AGENT_BUILDER_WEB/replay.html)** (it plays in your browser) · [Docs](docs/)
 
 <p align="center"><img src="docs/media/deck.png" alt="The WebPilot Deck: the conversation on the left; the page the agent is working on, its step tape and the passages it recalled on the right" width="940"></p>
-<p align="center"><sub><b>Fig. 1</b> The Deck. You type or speak on the left. On the right are the page the agent is working on and a tape of its steps, each marked <i>skill</i> (replayed from memory) or <i>model</i> (the model decided). Below them, the passages it recalled, with refs.</sub></p>
+<p align="center"><sub><b>Fig. 1</b> The Deck, in a scripted demo session. You type or speak on the left. On the right are the page the agent is working on and a tape of its steps, each marked <i>skill</i> (replayed from memory) or <i>model</i> (the model decided). Below them, the passages it recalled, with refs.</sub></p>
 
 ## What it does
 
@@ -27,21 +27,33 @@ Say what you want. WebPilot opens a real browser and does it, then tells you wha
 
 It asks before anything that can't be undone (an order, a payment, sending, deleting), and before your personal details go to a site you haven't approved.
 
-## Quick start
+## Run it
 
-```bash
-git clone https://github.com/Utsav16/AI_AGENT_BUILDER_WEB.git && cd AI_AGENT_BUILDER_WEB
-python -m venv .venv && source .venv/bin/activate            # Windows: .venv\Scripts\activate
-pip install -e ".[all,dev]" && playwright install chromium     # or skip and use Edge/Chrome: --browser msedge
+One command installs WebPilot into `~/WebPilot` and opens the Deck. Run it again later to update.
 
-webpilot setup-ollama     # pulls Qwen3-4B-Instruct (2.5 GB) and Qwen3-Embedding (0.6 GB), smoke-tests tool calling
-webpilot deck             # the Deck, on bundled offline demo sites (nothing touches the real web)
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/Utsav16/AI_AGENT_BUILDER_WEB/main/get.ps1 | iex
 ```
 
-- **No model at all:** `webpilot deck --model oracle` runs the Deck with scripted decisions for the demo tasks.
-- **Claude:** run `ant auth login` (or set `ANTHROPIC_API_KEY`), then add `--model claude:claude-opus-5-5`.
-- **Real websites:** `webpilot deck --real-web`.
-- **Check your setup:** `webpilot doctor`.
+**macOS / Linux:**
+```bash
+curl -fsSL https://raw.githubusercontent.com/Utsav16/AI_AGENT_BUILDER_WEB/main/get.sh | sh
+```
+
+After that, `webpilot up` opens it again. On Windows you can also double-click `WebPilot-Deck.cmd`.
+
+**What `webpilot up` does:**
+- **Browser:** it checks for a browser (Edge or Chrome, else it installs Playwright's Chromium once).
+- **Model:** if Ollama is installed, it starts it on 127.0.0.1 and downloads the two Qwen3 models the first time (about 3 GB). If Claude credentials are set, it can use Claude instead. With neither, the Deck opens with scripted decisions for the demo tasks and tells you how to add the free local model.
+- **Deck:** it opens the Deck on bundled offline demo sites. Nothing touches the real web until you pass `--real-web`.
+
+**What you need:** Python 3.11 or newer. For the free local model, [Ollama](https://ollama.com/download).
+
+**Other ways in:**
+- **Manual install:** `git clone https://github.com/Utsav16/AI_AGENT_BUILDER_WEB.git && cd AI_AGENT_BUILDER_WEB && pip install -e ".[all,dev]" && webpilot up`
+- **Claude:** run `ant auth login` (or set `ANTHROPIC_API_KEY`), then `webpilot deck --model claude:claude-opus-5-5`.
+- **Check your setup:** `webpilot doctor` shows what is installed and what is missing.
 
 ## Four ideas
 
@@ -63,7 +75,15 @@ webpilot deck             # the Deck, on bundled offline demo sites (nothing tou
 
 **Safety still applies.** Replayed steps go through every safety check: a replayed "Place order" still asks you. [More in docs/SKILLS.md](docs/SKILLS.md).
 
-%%SKILLS_SECTION%%
+**Measured on a real Qwen3-4B on a laptop CPU.** Three shopping jobs share one memory. Job 1 learns; jobs 2 and 3 reuse what it learned:
+
+| Job | Model calls | Replayed from the skill | Time | Result |
+|---|---:|---:|---:|:---:|
+| 1. Cheapest wireless mouse (learns) | 13 | 0 | 15.2 min | pass |
+| 2. Cheapest water bottle | **1** | 5 | **69 s** | pass |
+| 3. Cheapest wireless keyboard | **1** | 5 | **68 s** | pass |
+
+The replayed steps took 0.0 s each. The one model call is the final answer, which the model writes from the page. The comparison with skills switched off is in [docs/SKILLS.md](docs/SKILLS.md).
 
 ### 3. A data-flow firewall
 

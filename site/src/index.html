@@ -88,7 +88,7 @@ footer{padding:44px 0 70px;font:13px/1.6 var(--sans);color:var(--ink-2)}
     </div>
     <aside>
       <p class="lead">Say what you want, typed or spoken. WebPilot opens a real browser and does it: fills the sign-up from your notes, finds the cheapest item, compares two shops, watches a price for you. Each job it repeats gets faster, and it asks before anything that can't be undone.</p>
-      <div class="cta"><a class="btn primary" href="replay.html">Watch a session</a><a class="btn" href="%%REPO%%">Get the code</a></div>
+      <div class="cta"><a class="btn primary" href="replay.html">Watch a session</a><a class="btn" href="#try">Run it: one command</a><a class="btn" href="%%REPO%%">Code</a></div>
     </aside>
   </div>
 
@@ -179,18 +179,16 @@ footer{padding:44px 0 70px;font:13px/1.6 var(--sans);color:var(--ink-2)}
   </section>
 
   <section class="chapter" id="try">
-    <div class="side"><div class="num">06 · Try it</div><h2>Three commands.</h2>
-      <p>Windows, macOS or Linux. Python 3.11 or later.</p></div>
+    <div class="side"><div class="num">06 · Try it</div><h2>One command.</h2>
+      <p>It installs into ~/WebPilot and opens the Deck. Run it again to update.</p></div>
     <div class="main">
-<pre><code>git clone %%REPO%%.git && cd AI_AGENT_BUILDER_WEB
-pip install -e ".[all,dev]" && playwright install chromium
-
-webpilot setup-ollama     # a local Qwen3-4B + Qwen3-Embedding (free, private)
-webpilot deck             # the Deck, on bundled offline demo sites
-webpilot deck --model oracle   # no model needed: scripted decisions</code></pre>
-      <div class="cols">
-        <p class="note"><b>With Claude instead:</b> run <code>ant auth login</code> or set <code>ANTHROPIC_API_KEY</code>, then add <code>--model claude:claude-opus-5-5</code>.</p>
-        <p class="note"><b>On real websites:</b> <code>webpilot deck --real-web</code>. It still asks before orders, payments and sending, and before your details go to a new site.</p>
+      <p class="note" style="margin-bottom:6px"><b>Windows (PowerShell)</b></p>
+<pre><code>irm https://raw.githubusercontent.com/Utsav16/AI_AGENT_BUILDER_WEB/main/get.ps1 | iex</code></pre>
+      <p class="note" style="margin:16px 0 6px"><b>macOS / Linux</b></p>
+<pre><code>curl -fsSL https://raw.githubusercontent.com/Utsav16/AI_AGENT_BUILDER_WEB/main/get.sh | sh</code></pre>
+      <div class="cols" style="margin-top:18px">
+        <p class="note">It checks for a browser and starts a local Qwen3 through <a href="https://ollama.com/download">Ollama</a> if you have it; the first run downloads about 3 GB of models. Without Ollama, the Deck opens with scripted decisions for the demo tasks. After that, <code>webpilot up</code> opens it again.</p>
+        <p class="note"><b>With Claude instead:</b> run <code>ant auth login</code> or set <code>ANTHROPIC_API_KEY</code>. <b>On real websites:</b> <code>webpilot up --real-web</code>. It still asks before orders, payments and sending, and before your details go to a new site.</p>
       </div>
     </div>
   </section>

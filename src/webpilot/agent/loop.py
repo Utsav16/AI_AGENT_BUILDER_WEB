@@ -268,11 +268,13 @@ class Agent:
                 self._refusal_fp = snap.fingerprint
                 self._refusals.pop("read_page", None)
             masked = {name for name, n in self._refusals.items() if n >= 2}
+            if self._last_read and self._last_read[0] == (info.url, snap.fingerprint):
+                masked.add("read_page")  # nothing new to read: don't offer it at all
             offered = [t for t in tools if t["name"] not in masked] if masked else tools
             if masked:
                 blocks[0]["text"] += ("\n\nNOTE: " + " and ".join(sorted(masked)) + " is not available right now: you "
-                                      "already have its result. Choose another action: finish if the task is done, or "
-                                      "go back and check something you have not seen yet.")
+                                      "already have its result (the page has not changed). Choose another action: "
+                                      "finish if the task is done, or go back and check something you have not seen yet.")
             try:
                 resp = llm.complete(system, blocks, offered)
             except LLMError as e:

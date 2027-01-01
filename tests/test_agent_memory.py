@@ -196,5 +196,5 @@ def test_a_tool_refused_twice_is_masked_until_the_page_changes():
             return LLMResponse(tool_call=ToolCall(name, args))
 
     r = Agent(Probe(), s, AgentConfig()).run("Add the mouse to the cart")
-    assert r.status == "finished" and r.n_steps == 4
-    assert "read_page" in seen[0] and "read_page" in seen[2] and "read_page" not in seen[3]
+    assert r.status == "finished" and r.n_steps == 2  # after one read of an unchanged page, read_page is not offered
+    assert "read_page" in seen[0] and "read_page" not in seen[1]
