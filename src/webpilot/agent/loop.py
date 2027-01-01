@@ -53,6 +53,9 @@ class AgentConfig:
     lessons_k: int = 2
     ingest: bool = True
     reflect: str = "auto"  # auto | recipe | llm | off
+    skills: bool = True  # with memory: replay matching skills, compile new ones from successful runs
+    firewall: bool = True  # with memory: personal data from memory may not leave for a site you haven't approved
+    should_stop: Callable[[], bool] | None = None  # checked before every step (the Deck's Stop button)
 
 
 class Agent:
@@ -76,6 +79,7 @@ class Agent:
         self._step_no = 0
         self._page_fp = ""
         self._last_read: tuple | None = None
+        self._flow = None
         self._run_id = ""
         self._mem_stats: dict[str, Any] = {}
         self.session.dialog_handler = self._dialog_decision
@@ -149,6 +153,17 @@ class Agent:
         mem = self.memory
         tools = tools_for(mem is not None)
         system = system_prompt(mem is not None)
+        llm = self.llm
+        policy = None
+        if mem is not None and cfg.skills and not hasattr(llm, "after_run"):
+            from ..skills import SkillPolicy, SkillStore
+
+            policy = llm = SkillPolicy(self.llm, SkillStore(mem), task)
+        self._flow = None
+        if mem is not None and cfg.firewall:
+            from ..guard import DataFlowGuard
+
+            self._flow = DataFlowGuard(mem, task, start_url)
         usage = Usage()
         steps: list[StepRecord] = []
         history: list[str] = []
@@ -181,6 +196,9 @@ class Agent:
                 break
             if cfg.max_cost_usd is not None and usage.cost_usd is not None and usage.cost_usd >= cfg.max_cost_usd:
                 status, error = "limit", f"cost limit of ${cfg.max_cost_usd:g} reached"
+                break
+            if cfg.should_stop is not None and cfg.should_stop():
+                status, error = "stopped", "stopped by the user"
                 break
             # ---- observe ----
             try:
@@ -240,7 +258,7 @@ class Agent:
                     pass
             # ---- decide ----
             try:
-                resp = self.llm.complete(system, blocks, tools)
+                resp = llm.complete(system, blocks, tools)
             except LLMError as e:
                 status, error = "error", str(e)
                 break
@@ -282,7 +300,8 @@ class Agent:
                                     "cache_read": resp.usage.cache_read_tokens, "cost": resp.usage.cost_usd},
                              latency_s=round(resp.latency_s, 3), target=target, memory=shown + self._recalled,
                              lessons=[h.ref for h in lesson_hits], memory_blocked=n_blocked,
-                             thinking=self.redact((resp.thinking or "")[:4000]), tokens_per_s=resp.tokens_per_s)
+                             thinking=self.redact((resp.thinking or "")[:4000]), tokens_per_s=resp.tokens_per_s,
+                             source="skill" if resp.model == "skill" else "model")
             steps.append(rec)
             if writer:
                 writer.write("step", **rec.to_dict(), observation=user_text[:8000])
@@ -332,6 +351,23 @@ class Agent:
             from ..memory.cite import check_citations
 
             result.citations = check_citations(answer, citations, mem, visited)
+        if policy is not None:
+            policy.after_run(result)
+            if policy.skill is not None:
+                result.skill = {"id": policy.skill.id, "template": policy.skill.template, "values": policy.values,
+                                "replayed": policy.skill_steps, "model_calls": policy.model_steps, "log": policy.log}
+        if mem is not None and cfg.skills:
+            from ..skills import SkillStore, compile_skill
+
+            try:
+                ok = status == "finished" and claimed and not safety.approvals_denied and \
+                    (result.judgement or {}).get("success") is not False
+                sk = compile_skill(result) if ok else None
+                if sk is not None:
+                    sk = SkillStore(mem).save(sk)
+                    result.skill_learned = {"id": sk.id, "template": sk.template, "steps": len(sk.steps)}
+            except Exception:
+                pass
         if mem is not None and cfg.reflect != "off":
             from ..memory.reflect import reflect
 
@@ -349,7 +385,8 @@ class Agent:
             writer.write("result", status=status, answer=answer, success_claimed=claimed, final_url=final_url,
                          error=error, steps=len(steps), usage=usage.__dict__, duration_s=result.duration_s,
                          safety=safety.to_dict(), judgement=result.judgement, citations=result.citations,
-                         lessons=result.lessons, memory_stats=result.memory_stats, run_id=run_id)
+                         lessons=result.lessons, memory_stats=result.memory_stats, run_id=run_id,
+                         skill=result.skill, skill_learned=result.skill_learned, model_calls=result.model_calls)
             writer.close()
         self._notify("on_finish", result)
         return result
@@ -379,6 +416,26 @@ class Agent:
                 return (f"Blocked: the user did not approve submitting this form ({label!r}). Do not try another "
                         "way to do this; finish and explain.")
         return None
+
+    def _flow_check(self, text: str, url: str) -> str | None:
+        """The data-flow firewall: ask before personal data from memory leaves for a site not approved yet."""
+        if self._flow is None:
+            return None
+        from ..memory.store import site_of
+
+        site = site_of(url)
+        hits = self._flow.check(text, site)
+        if not hits:
+            return None
+        desc = self._flow.describe(hits, site)
+        self._safety.dataflow_requests.append(desc)
+        if self.approver.approve(desc):
+            self._flow.grant(hits, site)
+            return None
+        self._safety.dataflow_blocked.append(desc)
+        kinds = " and ".join(sorted({v.kind for v in hits}))
+        return (f"Blocked by the data-flow firewall: the user did not allow sharing their {kinds} with {site}. "
+                "Do not try another way to send it; continue without it, or finish and explain.")
 
     def _recall_tool(self, query: str, scope: str) -> tuple[bool, str, bool]:
         from ..memory.store import SCOPES, format_hits
@@ -451,6 +508,9 @@ class Agent:
                     return True, "The user approved. " + s.click(eid), False
                 return True, s.click(eid), False
             if call.name == "type_text":
+                blocked = self._flow_check(a["text"], url)
+                if blocked:
+                    return False, blocked, False
                 if a["press_enter"]:
                     blocked = self._gate_form_submit(a["element_id"], url)
                     if blocked:
@@ -467,6 +527,9 @@ class Agent:
             if call.name == "scroll":
                 return True, s.scroll(a["direction"]), False
             if call.name == "go_to_url":
+                blocked = self._flow_check(a["url"], a["url"])  # data smuggled in a URL goes to that URL's site
+                if blocked:
+                    return False, blocked, False
                 return True, s.goto(a["url"]), False
             if call.name == "go_back":
                 return True, s.back(), False

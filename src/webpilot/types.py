@@ -75,6 +75,7 @@ class StepRecord:
     memory_blocked: int = 0  # quarantined passages withheld this step
     thinking: str = ""
     tokens_per_s: float = 0.0
+    source: str = "model"  # model | skill (replayed from muscle memory, no model call)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -90,6 +91,8 @@ class SafetyEvents:
     injection_warnings: int = 0
     memory_quarantined: int = 0  # distinct poisoned passages kept out of the model's context
     remember_blocked: int = 0  # attempts to save instruction-like text to memory
+    dataflow_requests: list[str] = field(default_factory=list)  # personal data about to leave for a new site
+    dataflow_blocked: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -116,6 +119,12 @@ class RunResult:
     memory_stats: dict[str, Any] = field(default_factory=dict)  # chunks ingested, recalls, refs used
     run_id: str = ""
     model: str = ""
+    skill: dict[str, Any] | None = None  # the skill replayed in this run: id, template, steps replayed, hand-over
+    skill_learned: dict[str, Any] | None = None  # the skill compiled from this run
+
+    @property
+    def model_calls(self) -> int:
+        return sum(1 for s in self.steps if s.source == "model")
 
     @property
     def n_steps(self) -> int:

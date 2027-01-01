@@ -339,7 +339,7 @@ def cmd_bench(a) -> int:
     report = run_bench(make, tasks, a.repeats, browser=a.browser, headless=not a.headed, vision=a.vision,
                        judge=a.judge and not a.oracle, judge_llm=judge_llm, out_dir=out, progress=progress,
                        memory=a.memory_mode, embedder=embedder, quarantine=a.quarantine, model=model_name,
-                       max_seconds=a.max_seconds, reflect=a.reflect, record_dir=a.record)
+                       max_seconds=a.max_seconds, reflect=a.reflect, record_dir=a.record, firewall=a.firewall)
     print()
     print(markdown_summary(report))
     print(f"Results: {os.path.join(out, 'results.json')}")
@@ -577,6 +577,8 @@ def build_parser() -> argparse.ArgumentParser:
                                                       "| auto | ollama:<model>")
     b.add_argument("--no-quarantine", dest="quarantine", action="store_false",
                    help="ablation: store injected text in memory without quarantine")
+    b.add_argument("--no-firewall", dest="firewall", action="store_false",
+                   help="ablation: let personal data from memory flow to any site")
     b.add_argument("--record", help="folder: record Mission Control for every trial as a GIF (needs Pillow)")
     b.add_argument("--max-seconds", type=float, default=3600,
                    help="wall-time limit per trial (default 3600: local CPU models are slow; steps are capped too)")
