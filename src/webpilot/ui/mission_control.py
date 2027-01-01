@@ -160,6 +160,21 @@ class MissionControl:
         self.page.evaluate("() => window.MC.hideOverlays()")
         return answer
 
+    def display_approval(self, description: str, decision: bool) -> bool:
+        """Show an approval that someone else answered (the benchmark's simulated user), then return it."""
+        if self.page is not None:
+            self.page.evaluate("([d, v]) => window.MC.showApproval(d, v)", [description, bool(decision)])
+            self._capture(1600)
+            self.page.evaluate("() => window.MC.hideOverlays()")
+        return decision
+
+    def display_question(self, question: str, answer: str) -> str:
+        if self.page is not None:
+            self.page.evaluate("([q, a]) => { window.MC.ask(q, a); return true; }", [question, answer])
+            self._capture(1600)
+            self.page.evaluate("() => window.MC.hideOverlays()")
+        return answer
+
     # ---- recording ----------------------------------------------------------------------
     def save_gif(self, path: str | None = None) -> str | None:
         path = path or self.record

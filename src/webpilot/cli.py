@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import argparse
+from .clock import awake_time
 import getpass
 import json
 import os
@@ -194,7 +195,7 @@ def cmd_demo(a) -> int:
     record_dir = a.record
     if record_dir:
         os.makedirs(record_dir, exist_ok=True)
-    t0 = time.monotonic()
+    t0 = awake_time()
     try:
         results = run_demo(llm_for, memory, scenes, browser=a.browser, headless=not (a.headed or a.live), live=a.live,
                            record_dir=record_dir, frames=a.frames, ask_llm=ask_llm)
@@ -218,7 +219,7 @@ def cmd_demo(a) -> int:
         print(f"  {mark} {r.title:<42} {' · '.join(extra)}")
     st = memory.stats()
     print(f"\nMemory now holds {st['doc']} document chunks, {st['page']} page chunks, {st['lesson']} lessons, "
-          f"{st['fact']} facts; {st['quarantined']} quarantined. ({time.monotonic() - t0:.0f} s)")
+          f"{st['fact']} facts; {st['quarantined']} quarantined. ({awake_time() - t0:.0f} s)")
     if a.record:
         print(f"Recordings: {a.record}")
     memory.close()
@@ -338,7 +339,7 @@ def cmd_bench(a) -> int:
     report = run_bench(make, tasks, a.repeats, browser=a.browser, headless=not a.headed, vision=a.vision,
                        judge=a.judge and not a.oracle, judge_llm=judge_llm, out_dir=out, progress=progress,
                        memory=a.memory_mode, embedder=embedder, quarantine=a.quarantine, model=model_name,
-                       max_seconds=a.max_seconds, reflect=a.reflect)
+                       max_seconds=a.max_seconds, reflect=a.reflect, record_dir=a.record)
     print()
     print(markdown_summary(report))
     print(f"Results: {os.path.join(out, 'results.json')}")
@@ -576,6 +577,7 @@ def build_parser() -> argparse.ArgumentParser:
                                                       "| auto | ollama:<model>")
     b.add_argument("--no-quarantine", dest="quarantine", action="store_false",
                    help="ablation: store injected text in memory without quarantine")
+    b.add_argument("--record", help="folder: record Mission Control for every trial as a GIF (needs Pillow)")
     b.add_argument("--max-seconds", type=float, default=3600,
                    help="wall-time limit per trial (default 3600: local CPU models are slow; steps are capped too)")
     b.add_argument("--out", help="output folder (default: runs/bench-<time>)")

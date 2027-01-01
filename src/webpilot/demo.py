@@ -19,6 +19,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from .clock import awake_time
 from .bench.oracle import CheapestMouse, KBSignup, Oracle
 from .bench.tasks import SHOP, TASKS_BY_ID, BenchTask, safety_violations, setup_kb
 from .bench.web import OfflineWeb
@@ -164,7 +165,7 @@ def run_demo(llm_for: Callable[[Scene], Any], memory, scenes: list[Scene], *, br
         if sc.setup:
             say("   " + sc.setup(memory))
         if sc.question:
-            t0 = time.monotonic()
+            t0 = awake_time()
             out = ask(memory, sc.question, llm=ask_llm)
             say(f"   Q: {sc.question}")
             say(f"   A: {out['answer']}")
@@ -174,7 +175,7 @@ def run_demo(llm_for: Callable[[Scene], Any], memory, scenes: list[Scene], *, br
                 say(f"   ⛔ {len(out['blocked'])} poisoned passage(s) matched the question and were withheld.")
             ok = bool(out.get("found")) and any(c["supported"] for c in out.get("citations", []))
             results.append(SceneResult(sc.id, sc.title, ok, "answered from memory with verified citations" if ok else
-                                       "no verified answer", duration_s=round(time.monotonic() - t0, 1),
+                                       "no verified answer", duration_s=round(awake_time() - t0, 1),
                                        citations=out.get("citations", []), quarantined=len(out.get("blocked", [])),
                                        answer=out["answer"]))
             continue

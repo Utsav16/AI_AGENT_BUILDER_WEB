@@ -14,6 +14,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from ..clock import awake_time
 from ..types import LLMResponse, ToolCall, Usage
 from .base import LLMError, cost_usd
 
@@ -70,7 +71,7 @@ class AnthropicLLM:
     def complete(self, system: str, user: list[dict[str, Any]], tools: list[dict[str, Any]]) -> LLMResponse:
         a = self._anthropic
         req = self.build_request(system, user, tools)
-        t0 = time.monotonic()
+        t0 = awake_time()
         try:
             if "betas" in req:
                 resp = self.client.beta.messages.create(**req)
@@ -90,7 +91,7 @@ class AnthropicLLM:
             raise LLMError(f"API error {e.status_code}: {e.message}") from None
         except a.APIConnectionError:
             raise LLMError("network error talking to the Anthropic API") from None
-        latency = time.monotonic() - t0
+        latency = awake_time() - t0
         return self.parse_response(resp, latency)
 
     def parse_response(self, resp: Any, latency: float = 0.0) -> LLMResponse:

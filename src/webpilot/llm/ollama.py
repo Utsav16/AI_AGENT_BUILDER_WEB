@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 from typing import Any, Callable
 
+from ..clock import awake_time
 from ..types import LLMResponse, ToolCall, Usage
 from .base import LLMError
 
@@ -128,7 +129,7 @@ class OllamaLLM:
     def complete(self, system: str, user: list[dict[str, Any]], tools: list[dict[str, Any]]) -> LLMResponse:
         payload = self.build_payload(system, user, tools)
         self._fit_context(payload)
-        t0 = time.monotonic()
+        t0 = awake_time()
         for attempt in range(self.max_retries + 1):
             try:
                 data = self._t("POST", "/api/chat", payload, self.timeout_s)
@@ -137,7 +138,7 @@ class OllamaLLM:
                 if attempt >= self.max_retries or "does not have model" in str(e) or "Cannot reach" in str(e):
                     raise
                 time.sleep(2)
-        latency = time.monotonic() - t0
+        latency = awake_time() - t0
         call, content, thinking = self.parse(data, {t["name"] for t in tools})
         usage = Usage(input_tokens=int(data.get("prompt_eval_count") or 0), output_tokens=int(data.get("eval_count") or 0),
                       cache_read_tokens=int(data.get("prompt_eval_cached_count") or 0), cost_usd=0.0)

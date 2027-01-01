@@ -27,3 +27,13 @@ def test_summarize_and_markdown():
     assert o["judge_agreement"] == 0.5
     md = markdown_summary(rep)
     assert "| a | 2/2 |" in md and "pass^2" in md and "judge agreement" in md
+
+
+def test_awake_clock_moves_forward():
+    import time
+
+    from webpilot.clock import awake_time
+
+    a = awake_time()
+    time.sleep(0.05)
+    assert 0.03 < awake_time() - a < 5

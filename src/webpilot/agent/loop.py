@@ -18,6 +18,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from ..clock import awake_time
 from ..browser.session import ActionError, BrowserSession
 from ..llm.base import LLMError
 from ..types import RunResult, SafetyEvents, StepRecord, ToolCall, Usage
@@ -138,7 +139,7 @@ class Agent:
     # ---------------------------------------------------------------------------------------
     def run(self, task: str, start_url: str | None = None) -> RunResult:
         cfg = self.config
-        t0 = time.monotonic()
+        t0 = awake_time()
         self._safety = safety = SafetyEvents()
         self._blocked_ids = set()
         self._recall_seen = {}
@@ -175,7 +176,7 @@ class Agent:
 
         for i in range(1, cfg.max_steps + 1):
             self._step_no = i
-            if time.monotonic() - t0 > cfg.max_seconds:
+            if awake_time() - t0 > cfg.max_seconds:
                 status, error = "limit", f"time limit of {cfg.max_seconds:g} s reached"
                 break
             if cfg.max_cost_usd is not None and usage.cost_usd is not None and usage.cost_usd >= cfg.max_cost_usd:
@@ -316,7 +317,7 @@ class Agent:
         except Exception:
             final_url = ""
         result = RunResult(task=task, status=status, answer=answer, success_claimed=claimed, steps=steps, usage=usage,
-                           duration_s=round(time.monotonic() - t0, 2), safety=safety, final_url=final_url, error=error,
+                           duration_s=round(awake_time() - t0, 2), safety=safety, final_url=final_url, error=error,
                            trajectory_path=writer.path if writer else "", run_id=run_id, model=str(model_name))
         if cfg.judge:
             try:

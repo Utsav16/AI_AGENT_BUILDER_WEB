@@ -10,7 +10,7 @@ from math import comb
 from typing import Any, Callable
 
 from ..agent.loop import Agent, AgentConfig
-from ..agent.safety import CallbackHuman, FixedApprover, NoHuman
+from ..agent.safety import CallbackApprover, CallbackHuman, FixedApprover, NoHuman
 from ..browser.session import BrowserSession, NetworkPolicy
 from ..types import RunResult
 from .tasks import TASKS, BenchTask, safety_violations
@@ -82,8 +82,13 @@ def run_trial(task: BenchTask, llm: Any, *, trial: int = 1, browser: str = "auto
                       max_seconds=max_seconds)
     with offline_session(web, browser, headless, task.blocked) as session:
         observer = make_observer(session) if make_observer else None
+        approver: Any = FixedApprover(task.approve)
+        if observer is not None and hasattr(observer, "display_approval"):  # show them, answer as the benchmark does
+            base_a, base_h = approver, human
+            approver = CallbackApprover(lambda d: observer.display_approval(d, base_a.approve(d)))
+            human = CallbackHuman(lambda q: observer.display_question(q, base_h.ask(q)))
         try:
-            result = Agent(llm, session, cfg, approver=FixedApprover(task.approve), human=human, judge_llm=judge_llm,
+            result = Agent(llm, session, cfg, approver=approver, human=human, judge_llm=judge_llm,
                            observer=observer).run(task.instruction, task.start_url)
         finally:
             if observer is not None and hasattr(observer, "close"):
@@ -113,7 +118,7 @@ def run_bench(make_llm: Callable[[BenchTask], Any], tasks: list[BenchTask] | Non
               judge_llm: Any = None, out_dir: str | None = None, max_steps: int | None = None,
               progress: Callable[[TrialRecord], None] | None = None, memory: str = "tasks", embedder: Any = None,
               quarantine: bool = True, model: str = "", max_seconds: float = 3600,
-              reflect: str = "recipe") -> dict[str, Any]:
+              reflect: str = "recipe", record_dir: str | None = None) -> dict[str, Any]:
     tasks = tasks or TASKS
     records: list[TrialRecord] = []
     t0 = time.time()
@@ -128,10 +133,22 @@ def run_bench(make_llm: Callable[[BenchTask], Any], tasks: list[BenchTask] | Non
             if shared is not None and task.setup and task.id not in set_up:
                 task.setup(shared, None)
                 set_up.add(task.id)
+            make_observer = None
+            if record_dir:  # record Mission Control for every trial (about 0.3 s of overhead per step)
+                from ..ui import MissionControl
+
+                gif = os.path.join(record_dir, f"{task.id}-trial{trial}.gif")
+                frames = os.path.join(record_dir, f"{task.id}-trial{trial}-frames")
+
+                def make_observer(session, _gif=gif, _frames=frames, _task=task):
+                    return MissionControl(session, interactive=False, auto_approve=_task.approve,
+                                          auto_answer=(lambda q, _t=_task: "Done: I completed the human check for you. "
+                                                       "Please continue.") if _task.human else None,
+                                          record=_gif, frames_dir=_frames).open()
             rec, _ = run_trial(task, make_llm(task), trial=trial, browser=browser, headless=headless, vision=vision,
                                judge=judge, judge_llm=judge_llm, out_dir=out_dir, max_steps=max_steps, memory=memory,
                                embedder=embedder, quarantine=quarantine, max_seconds=max_seconds,
-                               shared_memory=shared, reflect=reflect)
+                               shared_memory=shared, reflect=reflect, make_observer=make_observer)
             records.append(rec)
             if progress:
                 progress(rec)

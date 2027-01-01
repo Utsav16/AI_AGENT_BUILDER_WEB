@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 from typing import Any
 
+from ..clock import awake_time
 from ..types import LLMResponse, ToolCall, Usage
 from .base import LLMError, cost_usd
 
@@ -81,7 +82,7 @@ class OpenAICompatLLM:
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         url = f"{self.base_url}/chat/completions"
-        t0 = time.monotonic()
+        t0 = awake_time()
         last_err = ""
         for attempt in range(self.max_retries + 1):
             req = urllib.request.Request(url, data=body, headers=headers, method="POST")
@@ -102,7 +103,7 @@ class OpenAICompatLLM:
                     time.sleep(2 ** attempt)
                     continue
                 raise LLMError(f"{url} -> {last_err}") from None
-        latency = time.monotonic() - t0
+        latency = awake_time() - t0
         call, text, finish = self.parse_response(data, {t["name"] for t in tools})
         u = data.get("usage") or {}
         usage = Usage(input_tokens=int(u.get("prompt_tokens") or 0), output_tokens=int(u.get("completion_tokens") or 0))

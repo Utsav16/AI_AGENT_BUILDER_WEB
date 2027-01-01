@@ -64,9 +64,21 @@ Prompt processing is the bottleneck, so the prompt is built for llama.cpp's pref
 
 In the benchmark runs, 75–90% of each step's prompt tokens came from the cache. Mission Control shows the hit rate live.
 
+## When memory is tight
+
+The benchmark ran next to a browser with many open tabs, and Windows came close to its commit limit. These settings kept the run stable:
+
+```bash
+OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0 OLLAMA_MAX_LOADED_MODELS=2 ollama serve
+webpilot bench --num-ctx 8192 …
+```
+
+- **`OLLAMA_KV_CACHE_TYPE=q8_0`** halves the KV cache, and the quality loss is negligible. It needs flash attention, which is on by default on CPU in recent versions.
+- **`--num-ctx 8192`** is enough for the demo sites. The adapter still raises it for a prompt that would not fit.
+- **Keep only what you use loaded.** Two 4B models plus the embedder took 9 GB here, and the system slowed down. Unload a model with `curl http://127.0.0.1:11434/api/generate -d '{"model":"<name>","keep_alive":0}'`.
+
 ## Other tips
 
-- **Less RAM in use.** Only keep the models you use loaded. Two 4B models plus the embedder took 9 GB here, and the system slowed down. Unload a model with `curl http://127.0.0.1:11434/api/generate -d '{"model":"qwen3:4b","keep_alive":0}'`.
 - **A GPU helps a lot.** Even a small one makes prompt processing 10–50× faster. On a capable machine, `qwen3:8b` or `qwen3:14b` with `--think` makes stronger decisions.
 - **Smaller pages are faster.** The snapshot is already compact, about 1–3k characters on typical pages. `--vision` makes no difference with a text-only model.
 - **Ollama listens on 127.0.0.1 by default.** Keep it that way: setting `OLLAMA_HOST=0.0.0.0` would expose the model server to your network.
